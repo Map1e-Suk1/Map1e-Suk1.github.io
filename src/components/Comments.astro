@@ -1,0 +1,800 @@
+---
+import { Icon } from "astro-icon/components";
+import { commentConfig } from "../config";
+
+const apiBase = (commentConfig.serverURL || "").trim().replace(/\/+$/, "");
+const placeholder =
+	commentConfig.placeholder ||
+	"写点什么吧~ 支持 Markdown，填上邮箱可以生成专属头像";
+---
+
+<section
+	id="comments"
+	class="card-base z-10 px-6 md:px-9 py-6 relative w-full rounded-[var(--radius-large)] mb-4 overflow-hidden onload-animation"
+	data-comment-api={apiBase}
+	data-comment-placeholder={placeholder}
+>
+	<!-- Header -->
+	<div class="flex items-center justify-between gap-3 mb-5">
+		<h2 class="flex items-center gap-2 text-xl font-bold text-black/85 dark:text-white/90 m-0">
+			<span class="w-1 h-5 rounded-md bg-[var(--primary)] inline-block"></span>
+			<Icon
+				name="material-symbols:chat-bubble-outline-rounded"
+				class="text-[1.25rem] text-[var(--primary)]"
+			/>
+			<span>评论区</span>
+			<span class="text-sm font-medium text-black/45 dark:text-white/45">
+				(<span id="comment-count">0</span>)
+			</span>
+		</h2>
+	</div>
+
+	<!-- Composer -->
+	<form id="comment-form" class="comment-panel relative mb-6" novalidate>
+		<div class="comment-avatar-badge" aria-hidden="true">
+			<img
+				id="comment-preview-avatar"
+				alt=""
+				class="w-full h-full object-cover rounded-full hidden"
+			/>
+			<span id="comment-preview-fallback" class="text-[var(--primary)]/80 flex items-center justify-center w-full h-full">
+				<Icon name="material-symbols:person-rounded" class="text-[1.6rem]" />
+			</span>
+		</div>
+
+		<div id="comment-reply-banner" class="hidden items-center justify-between gap-2 text-xs mb-3 px-3 py-1.5 rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
+			<span>
+				正在回复 <strong id="comment-reply-target">@</strong>
+			</span>
+			<button
+				type="button"
+				id="comment-reply-cancel"
+				class="hover:underline font-medium cursor-pointer"
+			>
+				取消
+			</button>
+		</div>
+
+		<div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 mb-3">
+			<input
+				id="comment-nick"
+				name="nick"
+				type="text"
+				maxlength="40"
+				required
+				placeholder="昵称 (必填)"
+				class="comment-input"
+			/>
+			<input
+				id="comment-email"
+				name="email"
+				type="email"
+				required
+				placeholder="邮箱 (必填，不公开)"
+				class="comment-input"
+			/>
+			<input
+				id="comment-website"
+				name="website"
+				type="url"
+				placeholder="网站 (选填)"
+				class="comment-input"
+			/>
+		</div>
+
+		<textarea
+			id="comment-content"
+			name="content"
+			rows="4"
+			maxlength="2000"
+			required
+			placeholder={placeholder}
+			class="comment-input comment-textarea"
+		></textarea>
+
+		<div class="flex items-center justify-between gap-3 mt-3">
+			<span id="comment-status" class="text-xs text-black/50 dark:text-white/50">
+				{apiBase ? "支持基础 Markdown（粗体、斜体、代码、链接、引用）" : "待填入 Cloudflare Worker 地址后即可提交评论"}
+			</span>
+			<button
+				id="comment-submit"
+				type="submit"
+				class="comment-submit-btn"
+				disabled={!apiBase}
+			>
+				<span>发送评论</span>
+				<Icon name="material-symbols:send-rounded" class="text-[0.95rem]" />
+			</button>
+		</div>
+	</form>
+
+	<!-- Comment list -->
+	<div id="comment-list" class="comment-list">
+		{apiBase ? (
+			<div class="comment-empty">正在加载评论…</div>
+		) : (
+			<div class="comment-empty">
+				<div class="font-semibold text-black/75 dark:text-white/80 mb-1">
+					后端接口尚未配置
+				</div>
+				<div>
+					部署好
+					<code class="px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[var(--primary)] text-xs">
+						workers/comments
+					</code>
+					后，把 Worker 域名填进
+					<code class="px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[var(--primary)] text-xs">
+						src/config.ts
+					</code>
+					的
+					<code class="px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[var(--primary)] text-xs">
+						commentConfig.serverURL
+					</code>
+					即可启用。
+				</div>
+			</div>
+		)}
+	</div>
+</section>
+
+<style is:global>
+	#comments {
+		scroll-margin-top: 5.5rem;
+	}
+
+	.comment-panel {
+		background: rgba(255, 255, 255, 0.42);
+		border: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
+		border-radius: 1.15rem;
+		padding: 1.75rem 1.15rem 1rem 1.15rem;
+		margin-top: 1.4rem;
+		transition: border-color 0.2s ease, background-color 0.2s ease;
+	}
+
+	html.dark .comment-panel {
+		background: rgba(15, 23, 42, 0.34);
+		border-color: color-mix(in srgb, var(--primary) 30%, rgba(255, 255, 255, 0.1));
+	}
+
+	.comment-panel:focus-within {
+		border-color: color-mix(in srgb, var(--primary) 52%, transparent);
+	}
+
+	.comment-avatar-badge {
+		position: absolute;
+		top: -1.45rem;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 2.9rem;
+		height: 2.9rem;
+		border-radius: 9999px;
+		background: rgba(255, 255, 255, 0.78);
+		border: 2px solid color-mix(in srgb, var(--primary) 32%, transparent);
+		overflow: hidden;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	html.dark .comment-avatar-badge {
+		background: rgba(30, 41, 59, 0.85);
+		border-color: color-mix(in srgb, var(--primary) 42%, transparent);
+	}
+
+	.comment-input {
+		width: 100%;
+		border-radius: 0.75rem;
+		padding: 0.55rem 0.85rem;
+		font-size: 0.9rem;
+		color: rgba(15, 23, 42, 0.88);
+		background: rgba(255, 255, 255, 0.55);
+		border: 1px solid color-mix(in srgb, var(--primary) 16%, transparent);
+		outline: none;
+		transition: border-color 0.2s ease, background-color 0.2s ease;
+	}
+
+	.comment-input::placeholder {
+		color: rgba(100, 116, 139, 0.72);
+	}
+
+	.comment-input:focus {
+		border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+		background: rgba(255, 255, 255, 0.78);
+	}
+
+	html.dark .comment-input {
+		color: rgba(241, 245, 249, 0.9);
+		background: rgba(30, 41, 59, 0.48);
+		border-color: rgba(255, 255, 255, 0.1);
+	}
+
+	html.dark .comment-input::placeholder {
+		color: rgba(148, 163, 184, 0.7);
+	}
+
+	html.dark .comment-input:focus {
+		border-color: color-mix(in srgb, var(--primary) 65%, transparent);
+		background: rgba(30, 41, 59, 0.72);
+	}
+
+	.comment-textarea {
+		resize: vertical;
+		min-height: 6.25rem;
+		line-height: 1.6;
+	}
+
+	.comment-submit-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		padding: 0.5rem 1.2rem;
+		border-radius: 0.75rem;
+		font-size: 0.88rem;
+		font-weight: 600;
+		color: #fff;
+		background: var(--primary);
+		cursor: pointer;
+		transition: opacity 0.18s ease, transform 0.15s ease;
+		flex-shrink: 0;
+	}
+
+	.comment-submit-btn:hover:not(:disabled) {
+		opacity: 0.9;
+	}
+
+	.comment-submit-btn:active:not(:disabled) {
+		transform: scale(0.96);
+	}
+
+	.comment-submit-btn:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+
+	.comment-list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.9rem;
+	}
+
+	.comment-empty {
+		text-align: center;
+		font-size: 0.9rem;
+		color: rgba(71, 85, 105, 0.75);
+		padding: 1.75rem 1rem;
+		border-radius: 1rem;
+		border: 1px dashed color-mix(in srgb, var(--primary) 26%, transparent);
+		background: rgba(255, 255, 255, 0.28);
+	}
+
+	html.dark .comment-empty {
+		color: rgba(203, 213, 225, 0.72);
+		background: rgba(15, 23, 42, 0.24);
+	}
+
+	.comment-card {
+		background: rgba(255, 255, 255, 0.42);
+		border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
+		border-radius: 1rem;
+		padding: 0.95rem 1.1rem;
+		transition: background-color 0.2s ease, border-color 0.2s ease;
+	}
+
+	html.dark .comment-card {
+		background: rgba(15, 23, 42, 0.34);
+		border-color: color-mix(in srgb, var(--primary) 24%, rgba(255, 255, 255, 0.08));
+	}
+
+	.comment-card:hover {
+		background: rgba(255, 255, 255, 0.54);
+		border-color: color-mix(in srgb, var(--primary) 34%, transparent);
+	}
+
+	html.dark .comment-card:hover {
+		background: rgba(30, 41, 59, 0.46);
+	}
+
+	.comment-row {
+		display: flex;
+		gap: 0.85rem;
+		align-items: flex-start;
+	}
+
+	.comment-avatar {
+		width: 2.5rem;
+		height: 2.5rem;
+		border-radius: 9999px;
+		object-fit: cover;
+		flex-shrink: 0;
+		border: 1.5px solid color-mix(in srgb, var(--primary) 28%, transparent);
+		background: rgba(255, 255, 255, 0.7);
+	}
+
+	.comment-nick {
+		font-weight: 700;
+		font-size: 0.92rem;
+		color: var(--primary);
+		text-decoration: none;
+	}
+
+	a.comment-nick:hover {
+		text-decoration: underline;
+	}
+
+	.comment-badge {
+		font-size: 0.68rem;
+		font-weight: 600;
+		padding: 0.1rem 0.45rem;
+		border-radius: 9999px;
+		color: var(--primary);
+		background: color-mix(in srgb, var(--primary) 14%, transparent);
+	}
+
+	.comment-time {
+		font-size: 0.75rem;
+		color: rgba(71, 85, 105, 0.65);
+	}
+
+	html.dark .comment-time {
+		color: rgba(203, 213, 225, 0.58);
+	}
+
+	.comment-reply-btn {
+		font-size: 0.75rem;
+		font-weight: 600;
+		color: var(--primary);
+		padding: 0.16rem 0.6rem;
+		border-radius: 9999px;
+		background: color-mix(in srgb, var(--primary) 10%, transparent);
+		cursor: pointer;
+		transition: background-color 0.18s ease;
+		flex-shrink: 0;
+	}
+
+	.comment-reply-btn:hover {
+		background: color-mix(in srgb, var(--primary) 22%, transparent);
+	}
+
+	.comment-body {
+		font-size: 0.92rem;
+		line-height: 1.65;
+		color: rgba(15, 23, 42, 0.86);
+		margin-top: 0.35rem;
+		word-break: break-word;
+	}
+
+	html.dark .comment-body {
+		color: rgba(241, 245, 249, 0.88);
+	}
+
+	.comment-body a {
+		color: var(--primary);
+		text-decoration: underline;
+	}
+
+	.comment-body code {
+		font-size: 0.82rem;
+		padding: 0.1rem 0.38rem;
+		border-radius: 0.38rem;
+		background: rgba(15, 23, 42, 0.07);
+	}
+
+	html.dark .comment-body code {
+		background: rgba(255, 255, 255, 0.1);
+	}
+
+	.comment-body pre {
+		margin: 0.45rem 0;
+		padding: 0.65rem 0.85rem;
+		border-radius: 0.65rem;
+		overflow-x: auto;
+		background: rgba(15, 23, 42, 0.08);
+	}
+
+	html.dark .comment-body pre {
+		background: rgba(2, 6, 23, 0.55);
+	}
+
+	.comment-body blockquote {
+		margin: 0.4rem 0;
+		padding-left: 0.75rem;
+		border-left: 3px solid color-mix(in srgb, var(--primary) 45%, transparent);
+		opacity: 0.82;
+	}
+
+	/* Threaded replies with vertical dashed line */
+	.comment-children {
+		margin-top: 0.75rem;
+		margin-left: 1.2rem;
+		padding-left: 1.15rem;
+		border-left: 2px dashed color-mix(in srgb, var(--primary) 34%, transparent);
+		display: flex;
+		flex-direction: column;
+		gap: 0.65rem;
+	}
+
+	.comment-child-item {
+		padding-top: 0.6rem;
+		border-top: 1px dashed color-mix(in srgb, var(--primary) 16%, transparent);
+	}
+
+	.comment-child-item:first-child {
+		padding-top: 0.15rem;
+		border-top: none;
+	}
+</style>
+
+<script>
+	interface CommentItem {
+		id: number;
+		path: string;
+		parent_id: number | null;
+		nick: string;
+		email_hash: string;
+		website: string;
+		content: string;
+		is_admin: number;
+		created_at: number;
+	}
+
+	const STORAGE_KEY = "blog_comment_profile_v1";
+
+	function escapeHtml(text: string): string {
+		return text
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
+	}
+
+	function renderSafeMarkdown(raw: string): string {
+		let s = escapeHtml(raw);
+		// Fenced code blocks
+		s = s.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
+		// Inline code
+		s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+		// Bold & italic
+		s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+		s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+		// Links (http/https only)
+		s = s.replace(
+			/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+			'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
+		);
+		// Blockquotes
+		s = s.replace(/^&gt;\s?(.+)$/gm, "<blockquote>$1</blockquote>");
+		// Line breaks (avoid breaking inside <pre>)
+		return s.replace(/\n/g, "<br>");
+	}
+
+	function formatTime(ts: number): string {
+		const d = new Date(ts);
+		const pad = (n: number) => String(n).padStart(2, "0");
+		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	}
+
+	function getAvatarUrl(emailHash: string): string {
+		return `https://cravatar.cn/avatar/${emailHash}?s=96&d=identicon`;
+	}
+
+	function getPagePath(): string {
+		return window.location.pathname.replace(/\/+$/, "") || "/";
+	}
+
+	async function sha256Hex(str: string): Promise<string> {
+		const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+		return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+	}
+
+	function loadSavedProfile() {
+		try {
+			const raw = localStorage.getItem(STORAGE_KEY);
+			if (!raw) return null;
+			return JSON.parse(raw) as { nick?: string; email?: string; website?: string };
+		} catch {
+			return null;
+		}
+	}
+
+	function saveProfile(nick: string, email: string, website: string) {
+		try {
+			localStorage.setItem(STORAGE_KEY, JSON.stringify({ nick, email, website }));
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function renderCommentNode(
+		item: CommentItem,
+		onReply: (id: number, nick: string) => void,
+		parentNick?: string,
+	): HTMLElement {
+		const row = document.createElement("div");
+		row.className = "comment-row";
+
+		const avatar = document.createElement("img");
+		avatar.className = "comment-avatar";
+		avatar.src = getAvatarUrl(item.email_hash);
+		avatar.alt = item.nick;
+		avatar.loading = "lazy";
+		row.appendChild(avatar);
+
+		const main = document.createElement("div");
+		main.className = "flex-1 min-w-0";
+
+		const meta = document.createElement("div");
+		meta.className = "flex items-center justify-between gap-2";
+
+		const left = document.createElement("div");
+		left.className = "flex items-center flex-wrap gap-2 min-w-0";
+
+		const nameEl = item.website ? document.createElement("a") : document.createElement("span");
+		nameEl.className = "comment-nick";
+		nameEl.textContent = item.nick;
+		if (item.website && nameEl instanceof HTMLAnchorElement) {
+			nameEl.href = item.website;
+			nameEl.target = "_blank";
+			nameEl.rel = "noopener noreferrer";
+		}
+		left.appendChild(nameEl);
+
+		if (item.is_admin === 1) {
+			const badge = document.createElement("span");
+			badge.className = "comment-badge";
+			badge.textContent = "博主";
+			left.appendChild(badge);
+		}
+
+		const time = document.createElement("span");
+		time.className = "comment-time";
+		time.textContent = formatTime(item.created_at);
+		left.appendChild(time);
+
+		meta.appendChild(left);
+
+		const replyBtn = document.createElement("button");
+		replyBtn.type = "button";
+		replyBtn.className = "comment-reply-btn";
+		replyBtn.textContent = "回复";
+		replyBtn.addEventListener("click", () => onReply(item.id, item.nick));
+		meta.appendChild(replyBtn);
+
+		main.appendChild(meta);
+
+		const body = document.createElement("div");
+		body.className = "comment-body";
+		const prefix = parentNick
+			? `<span style="color:var(--primary);font-weight:600;margin-right:0.3rem;">@${escapeHtml(parentNick)}</span>`
+			: "";
+		body.innerHTML = prefix + renderSafeMarkdown(item.content);
+		main.appendChild(body);
+
+		row.appendChild(main);
+		return row;
+	}
+
+	function initComments() {
+		const root = document.getElementById("comments");
+		if (!root) return;
+
+		const apiBase = (root.dataset.commentApi || "").trim();
+		const form = document.getElementById("comment-form") as HTMLFormElement | null;
+		const nickInput = document.getElementById("comment-nick") as HTMLInputElement | null;
+		const emailInput = document.getElementById("comment-email") as HTMLInputElement | null;
+		const websiteInput = document.getElementById("comment-website") as HTMLInputElement | null;
+		const contentInput = document.getElementById("comment-content") as HTMLTextAreaElement | null;
+		const submitBtn = document.getElementById("comment-submit") as HTMLButtonElement | null;
+		const statusEl = document.getElementById("comment-status");
+		const listEl = document.getElementById("comment-list");
+		const countEl = document.getElementById("comment-count");
+		const replyBanner = document.getElementById("comment-reply-banner");
+		const replyTarget = document.getElementById("comment-reply-target");
+		const replyCancel = document.getElementById("comment-reply-cancel");
+		const previewAvatar = document.getElementById("comment-preview-avatar") as HTMLImageElement | null;
+		const previewFallback = document.getElementById("comment-preview-fallback");
+
+		if (!form || !nickInput || !emailInput || !websiteInput || !contentInput || !submitBtn || !listEl || !countEl) {
+			return;
+		}
+
+		// Avoid double-binding on the same DOM node
+		if (root.dataset.commentBound === "1") return;
+		root.dataset.commentBound = "1";
+
+		let replyParentId: number | null = null;
+		let allComments: CommentItem[] = [];
+
+		// Restore saved profile
+		const saved = loadSavedProfile();
+		if (saved) {
+			if (saved.nick) nickInput.value = saved.nick;
+			if (saved.email) emailInput.value = saved.email;
+			if (saved.website) websiteInput.value = saved.website;
+		}
+
+		async function updatePreviewAvatar() {
+			const email = emailInput!.value.trim().toLowerCase();
+			if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+				previewAvatar?.classList.add("hidden");
+				previewFallback?.classList.remove("hidden");
+				return;
+			}
+			const hash = await sha256Hex(email);
+			if (previewAvatar) {
+				previewAvatar.src = getAvatarUrl(hash);
+				previewAvatar.classList.remove("hidden");
+			}
+			previewFallback?.classList.add("hidden");
+		}
+
+		emailInput.addEventListener("blur", updatePreviewAvatar);
+		updatePreviewAvatar();
+
+		function setReply(id: number | null, nick = "") {
+			replyParentId = id;
+			if (id !== null && replyBanner && replyTarget) {
+				replyTarget.textContent = `@${nick}`;
+				replyBanner.classList.remove("hidden");
+				replyBanner.classList.add("flex");
+				contentInput!.focus();
+				form!.scrollIntoView({ behavior: "smooth", block: "center" });
+			} else if (replyBanner) {
+				replyBanner.classList.add("hidden");
+				replyBanner.classList.remove("flex");
+			}
+		}
+
+		replyCancel?.addEventListener("click", () => setReply(null));
+
+		function renderList() {
+			countEl!.textContent = String(allComments.length);
+			listEl!.innerHTML = "";
+			if (!allComments.length) {
+				const empty = document.createElement("div");
+				empty.className = "comment-empty";
+				empty.textContent = "还没有评论，来抢个沙发吧~";
+				listEl!.appendChild(empty);
+				return;
+			}
+
+			const byId = new Map<number, CommentItem>();
+			for (const c of allComments) byId.set(c.id, c);
+
+			// Group replies under their root ancestor
+			const roots: CommentItem[] = [];
+			const childrenMap = new Map<number, CommentItem[]>();
+			for (const c of allComments) {
+				if (!c.parent_id || !byId.has(c.parent_id)) {
+					roots.push(c);
+				} else {
+					let rootId = c.parent_id;
+					const seen = new Set<number>([c.id]);
+					while (true) {
+						const p = byId.get(rootId);
+						if (!p || !p.parent_id || !byId.has(p.parent_id) || seen.has(p.parent_id)) {
+							break;
+						}
+						seen.add(p.parent_id);
+						rootId = p.parent_id;
+					}
+					const arr = childrenMap.get(rootId) || [];
+					arr.push(c);
+					childrenMap.set(rootId, arr);
+				}
+			}
+
+			// Show newest top-level comments first
+			for (const item of [...roots].reverse()) {
+				const card = document.createElement("div");
+				card.className = "comment-card";
+				card.appendChild(renderCommentNode(item, setReply));
+
+				const kids = childrenMap.get(item.id);
+				if (kids && kids.length > 0) {
+					const kidsWrap = document.createElement("div");
+					kidsWrap.className = "comment-children";
+					for (const child of kids) {
+						const childEl = document.createElement("div");
+						childEl.className = "comment-child-item";
+						const parentObj = child.parent_id ? byId.get(child.parent_id) : undefined;
+						const showAtNick =
+							parentObj && parentObj.id !== item.id ? parentObj.nick : undefined;
+						childEl.appendChild(renderCommentNode(child, setReply, showAtNick));
+						kidsWrap.appendChild(childEl);
+					}
+					card.appendChild(kidsWrap);
+				}
+
+				listEl!.appendChild(card);
+			}
+		}
+
+		async function fetchComments() {
+			if (!apiBase) return;
+			try {
+				const res = await fetch(
+					`${apiBase}/api/comments?path=${encodeURIComponent(getPagePath())}`,
+				);
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				const data = await res.json();
+				allComments = Array.isArray(data.comments) ? data.comments : [];
+				renderList();
+			} catch {
+				listEl!.innerHTML = '<div class="comment-empty">评论加载失败，请稍后刷新重试</div>';
+			}
+		}
+
+		form.addEventListener("submit", async (e) => {
+			e.preventDefault();
+			if (!apiBase) return;
+
+			const nick = nickInput.value.trim();
+			const email = emailInput.value.trim();
+			const website = websiteInput.value.trim();
+			const content = contentInput.value.trim();
+
+			if (!nick || !email || !content) {
+				if (statusEl) statusEl.textContent = "请填写昵称、邮箱和评论内容";
+				return;
+			}
+
+			submitBtn.disabled = true;
+			if (statusEl) statusEl.textContent = "发送中…";
+
+			try {
+				const res = await fetch(`${apiBase}/api/comments`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						path: getPagePath(),
+						parent_id: replyParentId,
+						nick,
+						email,
+						website,
+						content,
+					}),
+				});
+				const data = await res.json().catch(() => ({}));
+				if (!res.ok) {
+					throw new Error(data.error || `发送失败 (${res.status})`);
+				}
+
+				saveProfile(nick, email, website);
+				contentInput.value = "";
+				setReply(null);
+				if (data.comment) {
+					allComments.push(data.comment);
+					renderList();
+				} else {
+					await fetchComments();
+				}
+				if (statusEl) statusEl.textContent = "已发送！";
+			} catch (err) {
+				if (statusEl) {
+					statusEl.textContent = err instanceof Error ? err.message : "发送失败，请重试";
+				}
+			} finally {
+				submitBtn.disabled = false;
+			}
+		});
+
+		fetchComments();
+	}
+
+	function bindSwup() {
+		const w = window as unknown as {
+			swup?: { hooks?: { on: (event: string, cb: () => void) => void } };
+			__nativeCommentsSwupBound?: boolean;
+		};
+		if (w.__nativeCommentsSwupBound) return;
+		if (w.swup?.hooks) {
+			w.__nativeCommentsSwupBound = true;
+			w.swup.hooks.on("page:view", initComments);
+		}
+	}
+
+	initComments();
+	bindSwup();
+	document.addEventListener("swup:enable", bindSwup);
+</script>

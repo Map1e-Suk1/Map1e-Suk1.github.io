@@ -32,53 +32,11 @@ html.is-swup-nav .onload-animation {
 :root {
     --intro-offset: 0ms;
 }
-html.is-intro {
-    --intro-offset: 700ms;
-}
 
-/* 背景图先淡入 */
-@keyframes site-bg-in {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: var(--site-bg-opacity, 0.3);
-    }
-}
-html.is-intro::before {
-    animation: site-bg-in 900ms ease-out both;
-}
-
-/* Main components */
+/* Main components: 禁用首屏垂直上浮动画，页面打开直接就位 */
 .onload-animation {
-    opacity: 0;
-    animation: 300ms fade-in-up;
-    /* 必须用 both（= backwards + forwards）。只用 forwards 时，
-       带 animation-delay 的元素（#sidebar 有 100ms、页脚有 250ms）
-       在延迟这段时间里会先停在动画结束的位置，延迟一过才跳回起点重新上浮——
-       看起来就是「先露一下、再往下跳一次」。backwards 让元素从第一帧就在起点等着。 */
-    animation-fill-mode: both;
-}
-
-/* 毛玻璃元素（以及包着毛玻璃的容器）不能淡入：
-   只要自身或任意祖先的 opacity < 1，backdrop-filter 就会被忽略，
-   等动画结束 opacity 回到 1，模糊才「啪」地一下出现——这就是毛玻璃突然出现的原因。
-   所以下面这些元素改成只做位移，透明度始终为 1。 */
-@keyframes rise-in {
-    0% {
-        transform: translateY(2rem);
-    }
-    100% {
-        transform: translateY(0);
-    }
-}
-#navbar.onload-animation,
-#sidebar.onload-animation,
-#content-wrapper.onload-animation,
-.footer.onload-animation,
-.card-base.onload-animation {
     opacity: 1;
-    animation-name: rise-in;
+    animation: none;
 }
 #navbar {
     animation-delay: calc(var(--intro-offset) + 0ms)

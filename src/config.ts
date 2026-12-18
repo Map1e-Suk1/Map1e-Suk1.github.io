@@ -183,3 +183,11 @@ export const expressiveCodeConfig: ExpressiveCodeConfig = {
 	// Please select a dark theme, as this blog theme currently only supports dark background color
 	theme: "github-dark",
 };
+
+// 评论区配置（Cloudflare Workers + D1 自建）：部署好 workers/comments 后把地址填进 serverURL 即可启用
+export const commentConfig = {
+	enable: true,
+	serverURL: "https://comment.momijimaple.bond", // 例如："https://comment.你的域名.com"
+	lang: "zh-CN",
+	placeholder: "写点什么吧~ 支持 Markdown，填上邮箱可以生成专属头像",
+};
