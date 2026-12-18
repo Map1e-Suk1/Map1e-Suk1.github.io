@@ -454,7 +454,8 @@ const placeholder =
 		s = s.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
 		// Inline code
 		s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
-		// Bold & italic
+		// Strikethrough, bold & italic
+		s = s.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
 		s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
 		s = s.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
 		// Links (http/https only)
