@@ -1,11 +1,11 @@
 ---
 title: 【补充】TSCTF-J 2026 Writeup
 published: 2026-10-17
-updated: 2026-10-23
+updated: 2026-12-18
 description: 对 TSCTF-J 2026 未解出题目的补充WP
 tags:
-  - CTF
   - WP
+  - CTF
 category: CTF
 draft: false
 ---

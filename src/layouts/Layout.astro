@@ -43,7 +43,8 @@ const isHomePage = pathsEqual(Astro.url.pathname, url("/"));
 const isFriendsPage = Astro.url.pathname.startsWith(url("/friends/"));
 const isAboutPage = pathsEqual(Astro.url.pathname, url("/about/"));
 // 三类页面共用一个开关：服务端给初值，客户端在 Swup 翻页时同步
-const hideSidebar = isFriendsPage || isHomePage || isAboutPage;
+const isPostPage = Astro.url.pathname.startsWith(url("/posts/"));
+const hideSidebar = !isPostPage;
 
 // defines global css variables
 // why doing this in Layout instead of GlobalStyles: https://github.com/withastro/astro/issues/6728#issuecomment-1502203757
@@ -338,17 +339,44 @@ const bannerOffset =
 			// 侧栏在 Swup 的替换范围之外，站内翻页时不会重新渲染，所以每次切换后手动同步一次。
 			// 主页（个人介绍大卡片）和朋友们页面都不显示右侧栏。
 			const homePath = url("/");
+			const archivePath = url("/archive/");
+			const postsPath = url("/posts/");
 			const friendsPath = url("/friends/");
 			const aboutPath = url("/about/");
 
-			function syncSidebar() {
-				const path = window.location.pathname;
-				document.body.classList.toggle(
-					"no-sidebar",
-					path.startsWith(friendsPath) ||
-						pathsEqual(path, homePath) ||
-						pathsEqual(path, aboutPath),
-				);
+			function syncSidebar(targetPath?: string) {
+				const path = targetPath || window.location.pathname;
+				document.body.classList.toggle("no-sidebar", !path.startsWith(postsPath));
+			}
+
+			// 计算页面在导航栏中的顺序，决定左右滑动切页方向
+			function getRouteRank(rawUrl: string): number {
+				let pathname = rawUrl || "/";
+				try {
+					pathname = new URL(rawUrl, window.location.origin).pathname;
+				} catch {}
+				if (pathsEqual(pathname, homePath)) return 0;
+				if (pathname.startsWith(archivePath)) return 1;
+				if (pathname.startsWith(postsPath)) return 2;
+				if (pathsEqual(pathname, aboutPath)) return 3;
+				if (pathname.startsWith(friendsPath)) return 4;
+				return 1;
+			}
+
+			function computeSlideDir(fromUrl: string, toUrl: string): "forward" | "backward" {
+				const fromRank = getRouteRank(fromUrl);
+				const toRank = getRouteRank(toUrl);
+				if (toRank !== fromRank) return toRank > fromRank ? "forward" : "backward";
+				let fromPath = fromUrl;
+				let toPath = toUrl;
+				try {
+					fromPath = new URL(fromUrl, window.location.origin).pathname;
+					toPath = new URL(toUrl, window.location.origin).pathname;
+				} catch {}
+				if (pathsEqual(toPath, archivePath) && !pathsEqual(fromPath, archivePath)) {
+					return "backward";
+				}
+				return "forward";
 			}
 
 			syncSidebar();
@@ -401,6 +429,405 @@ const bannerOffset =
 			startHeroTyping();
 
 			const setupSidebar = () => {
+				let slideGhost: HTMLElement | null = null;
+				let filterGhosts: HTMLElement[] = [];
+				let pillSlider: HTMLElement | null = null;
+				let pillTarget: HTMLElement | null = null;
+				let animatedCards: HTMLElement[] = [];
+				let freshTimers: number[] = [];
+				let archiveSnap: {
+					cards: Map<string, { rect: DOMRect; clone: HTMLElement }>;
+					listHeight: number;
+					pill: { left: number; top: number; width: number; height: number } | null;
+				} | null = null;
+				let ghostTimer: number | undefined;
+				let enterTimer: number | undefined;
+				let slideTimer: number | undefined;
+				let pendingDir: "forward" | "backward" = "forward";
+				let isArchiveSwap = false;
+
+				const getArchiveCards = (): Array<{ key: string; el: HTMLElement }> => {
+					const list = document.getElementById("archive-post-list");
+					if (!list) return [];
+					const container = list.firstElementChild;
+					if (!container) return [];
+					const items: Array<{ key: string; el: HTMLElement }> = [];
+					Array.from(container.children).forEach((child) => {
+						const el = child as HTMLElement;
+						const link = el.querySelector<HTMLAnchorElement>('a[href*="/posts/"]');
+						const key = link?.getAttribute("href");
+						if (key) items.push({ key, el });
+					});
+					return items;
+				};
+
+				const cleanupSlide = () => {
+					if (ghostTimer) {
+						window.clearTimeout(ghostTimer);
+						ghostTimer = undefined;
+					}
+					if (enterTimer) {
+						window.clearTimeout(enterTimer);
+						enterTimer = undefined;
+					}
+					if (slideTimer) {
+						window.clearTimeout(slideTimer);
+						slideTimer = undefined;
+					}
+					if (freshTimers.length) {
+						freshTimers.forEach((id) => window.clearTimeout(id));
+						freshTimers = [];
+					}
+					if (slideGhost) {
+						slideGhost.remove();
+						slideGhost = null;
+					}
+					if (filterGhosts.length) {
+						filterGhosts.forEach((g) => g.remove());
+						filterGhosts = [];
+					}
+					if (pillSlider) {
+						pillSlider.remove();
+						pillSlider = null;
+					}
+					if (pillTarget) {
+						pillTarget.style.backgroundColor = "";
+						pillTarget.style.boxShadow = "";
+						pillTarget = null;
+					}
+					if (animatedCards.length) {
+						animatedCards.forEach((c) => {
+							c.style.transition = "";
+							c.style.transform = "";
+							c.style.visibility = "";
+							c.style.position = "";
+							c.style.zIndex = "";
+							c.style.willChange = "";
+						});
+						animatedCards = [];
+					}
+					const archiveList = document.getElementById("archive-post-list");
+					if (archiveList) {
+						archiveList.style.minHeight = "";
+						archiveList.style.transition = "";
+						archiveList.style.transform = "";
+						archiveList.style.willChange = "";
+					}
+					const grid = document.getElementById("main-grid");
+					if (grid) {
+						grid.style.transition = "";
+						grid.style.transform = "";
+						grid.style.opacity = "";
+						grid.style.visibility = "";
+						grid.style.willChange = "";
+					}
+					document.documentElement.classList.remove("is-sliding");
+				};
+
+				window.swup.hooks.on("visit:start", (visit: { from: { url: string }; to: { url: string } }) => {
+					const fromRaw = visit.from?.url || window.location.pathname;
+					const toRaw = visit.to?.url || "/";
+					let fromPath = fromRaw;
+					let toPath = toRaw;
+					try {
+						fromPath = new URL(fromRaw, window.location.origin).pathname;
+						toPath = new URL(toRaw, window.location.origin).pathname;
+					} catch {}
+					isArchiveSwap = fromPath.startsWith(archivePath) && toPath.startsWith(archivePath);
+					pendingDir = computeSlideDir(fromRaw, toRaw);
+					document.documentElement.dataset.slideDir = pendingDir;
+					document.documentElement.classList.add("is-swup-nav");
+				});
+
+				// 替换 DOM 前把旧页面拍成 fixed 替身；文章页内切标签则记录每张卡片位置与激活胶囊用于两拍 FLIP + 左右滑入滑出
+				window.swup.hooks.before("content:replace", () => {
+					cleanupSlide();
+					archiveSnap = null;
+					if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+					if (isArchiveSwap) {
+						const cards = new Map<string, { rect: DOMRect; clone: HTMLElement }>();
+						getArchiveCards().forEach(({ key, el }) => {
+							const rect = el.getBoundingClientRect();
+							if (rect.height > 0) {
+								const clone = el.cloneNode(true) as HTMLElement;
+								clone.removeAttribute("id");
+								clone.querySelectorAll("[id]").forEach((n) => {
+									if (!n.closest("svg")) n.removeAttribute("id");
+								});
+								cards.set(key, { rect, clone });
+							}
+						});
+						let pill: { left: number; top: number; width: number; height: number } | null = null;
+						const nav = document.querySelector<HTMLElement>("[data-tag-filter-bar]");
+						const active = nav?.querySelector<HTMLElement>('a[data-active="true"]');
+						if (nav && active) {
+							const nr = nav.getBoundingClientRect();
+							const ar = active.getBoundingClientRect();
+							pill = { left: ar.left - nr.left, top: ar.top - nr.top, width: ar.width, height: ar.height };
+						}
+						const listEl = document.getElementById("archive-post-list");
+						const listHeight = listEl ? listEl.getBoundingClientRect().height : 0;
+						archiveSnap = { cards, listHeight, pill };
+						return;
+					}
+					const grid = document.getElementById("main-grid");
+					if (!grid) return;
+					const rect = grid.getBoundingClientRect();
+					const origComputed = window.getComputedStyle(grid);
+					const origSidebar = grid.querySelector<HTMLElement>("#sidebar");
+					const hideCloneSidebar = origSidebar ? window.getComputedStyle(origSidebar).display === "none" : false;
+					const origMain = grid.querySelector<HTMLElement>("#swup-container");
+					const origMainCol = origMain ? window.getComputedStyle(origMain).gridColumn : "";
+					const clone = grid.cloneNode(true) as HTMLElement;
+					const cloneSidebar = clone.querySelector<HTMLElement>("#sidebar");
+					if (cloneSidebar && hideCloneSidebar) {
+						cloneSidebar.remove();
+					}
+					const cloneMain = clone.querySelector<HTMLElement>("#swup-container");
+					if (cloneMain) {
+						cloneMain.style.gridColumn = hideCloneSidebar ? "1 / -1" : origMainCol;
+					}
+					clone.removeAttribute("id");
+					clone.querySelectorAll("[id]").forEach((el) => {
+						if (!el.closest("svg")) el.removeAttribute("id");
+					});
+					clone.className = grid.className + " swup-slide-ghost";
+					clone.style.transition = "none";
+					clone.style.gridTemplateColumns = origComputed.gridTemplateColumns;
+					clone.style.position = "fixed";
+					clone.style.top = `${rect.top}px`;
+					clone.style.left = `${rect.left}px`;
+					clone.style.width = `${rect.width}px`;
+					clone.style.margin = "0";
+					clone.style.zIndex = "10";
+					clone.style.pointerEvents = "none";
+					clone.style.transform = "translate3d(0, 0, 0)";
+					clone.style.willChange = "transform";
+					document.body.appendChild(clone);
+					slideGhost = clone;
+					document.documentElement.classList.add("is-sliding");
+				});
+
+				window.swup.hooks.on("content:replace", () => {
+					syncSidebar();
+					if (isArchiveSwap) {
+						isArchiveSwap = false;
+						const snap = archiveSnap;
+						archiveSnap = null;
+						if (!snap || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+						// 1. 顶部标签栏激活胶囊滑块动画，同时按标签左右顺序决定卡片滑出/滑入方向
+						let tagDir: "forward" | "backward" = pendingDir;
+						const nav = document.querySelector<HTMLElement>("[data-tag-filter-bar]");
+						const newActive = nav?.querySelector<HTMLElement>('a[data-active="true"]');
+						if (nav && newActive && snap.pill) {
+							const nr = nav.getBoundingClientRect();
+							const ar = newActive.getBoundingClientRect();
+							const targetLeft = ar.left - nr.left;
+							const targetTop = ar.top - nr.top;
+							if (Math.abs(targetLeft - snap.pill.left) > 1) {
+								tagDir = targetLeft < snap.pill.left ? "backward" : "forward";
+							}
+							if (Math.abs(targetLeft - snap.pill.left) > 1 || Math.abs(targetTop - snap.pill.top) > 1 || Math.abs(ar.width - snap.pill.width) > 1) {
+								newActive.style.backgroundColor = "transparent";
+								newActive.style.boxShadow = "none";
+								pillTarget = newActive;
+
+								const slider = document.createElement("div");
+								slider.style.position = "absolute";
+								slider.style.left = `${snap.pill.left}px`;
+								slider.style.top = `${snap.pill.top}px`;
+								slider.style.width = `${snap.pill.width}px`;
+								slider.style.height = `${snap.pill.height}px`;
+								slider.style.borderRadius = "9999px";
+								slider.style.backgroundColor = "var(--primary)";
+								slider.style.pointerEvents = "none";
+								slider.style.zIndex = "0";
+								slider.style.boxShadow = "0 1px 3px rgba(0,0,0,0.12)";
+								slider.style.transition = "left 320ms cubic-bezier(0.22, 1, 0.36, 1), top 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1)";
+								nav.appendChild(slider);
+								pillSlider = slider;
+								void slider.offsetWidth;
+								slider.style.left = `${targetLeft}px`;
+								slider.style.top = `${targetTop}px`;
+								slider.style.width = `${ar.width}px`;
+							}
+						}
+
+						// 2. 两拍错峰重排：被筛掉的卡片朝侧边滑出淡出 → 留存卡片 FLIP 滑移归位 + 新增卡片从另一侧滑入
+						document.documentElement.classList.add("is-sliding");
+						const vw = window.innerWidth;
+						const pad = 32;
+						const newItems = getArchiveCards();
+						const newKeySet = new Set(newItems.map((i) => i.key));
+						const flipMoves: Array<{ el: HTMLElement; dy: number }> = [];
+						const freshEnters: Array<{ el: HTMLElement; enterFrom: string }> = [];
+
+						newItems.forEach(({ key, el }) => {
+							const prev = snap.cards.get(key);
+							const nextRect = el.getBoundingClientRect();
+							if (prev) {
+								const dy = prev.rect.top - nextRect.top;
+								if (Math.abs(dy) > 1) flipMoves.push({ el, dy });
+							} else {
+								const enterFrom = tagDir === "forward"
+									? `${Math.ceil(vw - nextRect.left + pad)}px`
+									: `${-Math.ceil(nextRect.right + pad)}px`;
+								freshEnters.push({ el, enterFrom });
+							}
+						});
+
+						// 2a. 被筛掉的旧卡片：fixed 定位在原位，准备朝侧边滑出
+						const ghostTargets: Array<{ el: HTMLElement; leaveTo: string }> = [];
+						snap.cards.forEach(({ rect, clone }, key) => {
+							if (newKeySet.has(key)) return;
+							if (rect.bottom < 0 || rect.top > window.innerHeight) return;
+							clone.style.position = "fixed";
+							clone.style.top = `${rect.top}px`;
+							clone.style.left = `${rect.left}px`;
+							clone.style.width = `${rect.width}px`;
+							clone.style.height = `${rect.height}px`;
+							clone.style.margin = "0";
+							clone.style.zIndex = "5";
+							clone.style.pointerEvents = "none";
+							clone.style.transform = "translate3d(0, 0, 0)";
+							clone.style.opacity = "1";
+							clone.style.willChange = "transform, opacity";
+							document.body.appendChild(clone);
+							filterGhosts.push(clone);
+							const leaveTo = tagDir === "forward"
+								? `${-Math.ceil(rect.right + pad)}px`
+								: `${Math.ceil(vw - rect.left + pad)}px`;
+							ghostTargets.push({ el: clone, leaveTo });
+						});
+
+						// 2b. 预设留存卡片的反向偏移与新增卡片的侧边起点（不动 opacity，毛玻璃全程实时）
+						const hasGhosts = ghostTargets.length > 0;
+						const listEl = document.getElementById("archive-post-list");
+						if (hasGhosts && listEl && snap.listHeight > 0) {
+							listEl.style.minHeight = `${Math.ceil(snap.listHeight)}px`;
+						}
+
+						flipMoves.forEach(({ el, dy }) => {
+							el.style.transition = "none";
+							el.style.position = "relative";
+							el.style.zIndex = "15";
+							el.style.transform = `translate3d(0, ${dy}px, 0)`;
+							el.style.willChange = "transform";
+							animatedCards.push(el);
+						});
+						freshEnters.forEach(({ el, enterFrom }) => {
+							el.style.transition = "none";
+							el.style.position = "relative";
+							el.style.zIndex = "15";
+							el.style.visibility = "hidden";
+							el.style.transform = `translate3d(${enterFrom}, 0, 0)`;
+							el.style.willChange = "transform";
+							animatedCards.push(el);
+						});
+
+						void document.body.offsetWidth;
+
+						// 2c. 第一拍：被筛掉的卡片朝侧边滑出并淡出（期间留存卡片停在原位，零重叠）
+						const leaveMs = hasGhosts ? 200 : 0;
+						ghostTargets.forEach(({ el, leaveTo }, idx) => {
+							const delay = Math.min(idx * 20, 60);
+							el.style.transition = `transform 200ms cubic-bezier(0.4, 0, 1, 1) ${delay}ms, opacity 170ms ease-in ${delay}ms`;
+							el.style.transform = `translate3d(${leaveTo}, 0, 0)`;
+							el.style.opacity = "0";
+						});
+
+						// 2d. 第二拍：退场清空后，留存卡片滑移归位 + 新增卡片从另一侧错峰滑入
+						const startPhaseTwo = () => {
+							filterGhosts.forEach((g) => g.remove());
+							filterGhosts = [];
+							if (listEl) listEl.style.minHeight = "";
+
+							flipMoves.forEach(({ el }) => {
+								el.style.transition = "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+								el.style.transform = "translate3d(0, 0, 0)";
+							});
+
+							const enterBaseDelay = flipMoves.length > 0 ? 80 : 0;
+							freshEnters.forEach(({ el }, idx) => {
+								const delay = enterBaseDelay + Math.min(idx * 35, 140);
+								const tid = window.setTimeout(() => {
+									if (!el.isConnected) return;
+									el.style.visibility = "visible";
+									void el.offsetWidth;
+									el.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
+									el.style.transform = "translate3d(0, 0, 0)";
+								}, delay);
+								freshTimers.push(tid);
+							});
+						};
+
+						const leaveTotal = hasGhosts ? leaveMs + Math.min((ghostTargets.length - 1) * 20, 60) : 0;
+						if (leaveTotal > 0) {
+							enterTimer = window.setTimeout(startPhaseTwo, leaveTotal);
+						} else {
+							startPhaseTwo();
+						}
+
+						slideTimer = window.setTimeout(cleanupSlide, leaveTotal + 500);
+						return;
+					}
+					if (!slideGhost) return;
+					const grid = document.getElementById("main-grid");
+					if (!grid) {
+						cleanupSlide();
+						return;
+					}
+					// 全程实时毛玻璃（不动 scale 与 opacity）：旧页纯加速滑出视口外，新页错峰顺滑滑入，零重叠、零掉毛玻璃
+					const ghostRect = slideGhost.getBoundingClientRect();
+					const gridRect = grid.getBoundingClientRect();
+					const vw = window.innerWidth;
+					const pad = 32;
+					const enterFrom = pendingDir === "forward"
+						? `${Math.ceil(vw - gridRect.left + pad)}px`
+						: `${-Math.ceil(gridRect.right + pad)}px`;
+					const leaveTo = pendingDir === "forward"
+						? `${-Math.ceil(ghostRect.right + pad)}px`
+						: `${Math.ceil(vw - ghostRect.left + pad)}px`;
+
+					grid.style.transition = "none";
+					grid.style.transform = `translate3d(${enterFrom}, 0, 0)`;
+					grid.style.visibility = "hidden";
+					grid.style.willChange = "transform";
+					void grid.offsetWidth;
+
+					const activeGhost = slideGhost;
+					activeGhost.style.transition = "transform 380ms cubic-bezier(0.4, 0, 1, 1)";
+					activeGhost.style.transform = `translate3d(${leaveTo}, 0, 0)`;
+
+					// 60ms 刚滑出就用 ease-out 快速淡出（60→280ms），确保在滑出屏幕前肉眼能清晰看到渐隐过程
+					const fadeTid = window.setTimeout(() => {
+						if (activeGhost.isConnected) {
+							activeGhost.animate(
+								[{ opacity: 1 }, { opacity: 0 }],
+								{ duration: 220, easing: "ease-out", fill: "forwards" },
+							);
+						}
+					}, 60);
+					freshTimers.push(fadeTid);
+
+					ghostTimer = window.setTimeout(() => {
+						if (slideGhost) {
+							slideGhost.remove();
+							slideGhost = null;
+						}
+					}, 400);
+
+					enterTimer = window.setTimeout(() => {
+						grid.style.visibility = "visible";
+						void grid.offsetWidth;
+						grid.style.transition = "transform 520ms cubic-bezier(0.25, 1, 0.5, 1)";
+						grid.style.transform = "translate3d(0, 0, 0)";
+					}, 220);
+
+					slideTimer = window.setTimeout(cleanupSlide, 770);
+				});
+
 				window.swup.hooks.on("page:view", () => {
 					syncSidebar();
 					startHeroTyping();

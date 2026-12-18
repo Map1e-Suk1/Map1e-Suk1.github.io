@@ -13,9 +13,9 @@ export const zh_CN: Translation = {
 
 	[Key.comments]: "评论",
 
-	[Key.untitled]: "（这个文章似乎没有标题呢）",
-	[Key.uncategorized]: "（还没想好分类）",
-	[Key.noTags]: "（还没想好标签）",
+	[Key.untitled]: "（这个文章似乎没有标题）",
+	[Key.uncategorized]: "（无分类）",
+	[Key.noTags]: "（无标签）",
 
 	[Key.wordCount]: "字",
 	[Key.wordsCount]: "字",

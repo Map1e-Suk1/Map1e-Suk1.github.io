@@ -1,7 +1,9 @@
 ---
 title: 【杂谈】聊聊VRchat
 published: 2026-10-18
+updated: 2026-12-18
 description: VRchat萌新入坑指北
+image: 2a9551fcfd5e14e19e2fdd7d44f39988-1-副本-(2).png
 tags:
   - VRchat
   - 游戏

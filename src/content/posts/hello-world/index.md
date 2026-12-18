@@ -1,9 +1,8 @@
 ---
 title: 个人博客开张大吉！
 published: 2026-10-15
+updated: 2026-12-18
 description: 为什么建这个博客，以及我打算在这里写些什么。
-tags:
-  - 杂谈
 category: 杂谈
 draft: false
 ---

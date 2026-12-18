@@ -1,8 +1,6 @@
 你好呀！欢迎来到我的个人博客，这里是 **Map1e-Suk1**。
 
-~~作为一个初来乍到的 CTFer，我想要变得更强！~~
-
-本频道有关CTF的内容随缘更新，未来方向主要转向高数。 ~~（当然不是因为面试没过之类的啦）~~
+本频道有关未来方向主要转向日常生活分享。
 
 这里用来记录学习心得、技术笔记，以及一些想分享的东西。
 
@@ -11,6 +9,8 @@
 源码托管在 GitHub 上，站点由 GitHub Actions 自动构建发布
 
 站点由DeepSeek-V4.1-Flash根据 [Astro](https://astro.build/) 的 [Fuwari](https://github.com/saicaca/fuwari)公版方案 + 个人idea搭建而成
+
+特别鸣谢：Gemini 4 Neon
 
 ## 联系我
 

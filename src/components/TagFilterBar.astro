@@ -1,0 +1,52 @@
+---
+import { getSortedPosts, getTagList } from "../utils/content-utils";
+import { getTagUrl, url } from "../utils/url-utils";
+
+interface Props {
+	activeTag?: string;
+	class?: string;
+}
+
+const { activeTag } = Astro.props;
+const className = Astro.props.class;
+
+const [tags, allPosts] = await Promise.all([getTagList(), getSortedPosts()]);
+const activeKey = activeTag ? activeTag.toLowerCase() : "";
+---
+
+<div class:list={["flex justify-center", className]}>
+    <nav data-tag-filter-bar aria-label="标签筛选" class="card-base relative inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-full max-w-full">
+        <a
+            href={url("/archive/")}
+            data-active={!activeKey ? "true" : undefined}
+            class:list={[
+                "relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-sm font-medium transition whitespace-nowrap",
+                !activeKey
+                    ? "bg-[var(--primary)] text-white shadow-sm"
+                    : "text-75 hover:bg-[var(--btn-plain-bg-hover)] hover:text-[var(--primary)]",
+            ]}
+        >
+            <span>全部</span>
+            <span class:list={["text-xs", !activeKey ? "opacity-85" : "opacity-50"]}>{allPosts.length}</span>
+        </a>
+
+        {tags.map((t) => {
+            const isActive = activeKey === t.name.toLowerCase();
+            return (
+                <a
+                    href={getTagUrl(t.name)}
+                    data-active={isActive ? "true" : undefined}
+                    class:list={[
+                        "relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-sm font-medium transition whitespace-nowrap",
+                        isActive
+                            ? "bg-[var(--primary)] text-white shadow-sm"
+                            : "text-75 hover:bg-[var(--btn-plain-bg-hover)] hover:text-[var(--primary)]",
+                    ]}
+                >
+                    <span>{t.name}</span>
+                    <span class:list={["text-xs", isActive ? "opacity-85" : "opacity-50"]}>{t.count}</span>
+                </a>
+            );
+        })}
+    </nav>
+</div>

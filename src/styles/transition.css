@@ -1,14 +1,18 @@
-/* Page transition animations with Swup */
+/* Page transition animations with Swup：
+   Swup 自身不做离开等待（0ms 立即替换 DOM），由 Layout.astro 的 before/on content:replace
+   将旧页替身与新页同步对向滑行（±100vw），实现无白屏、无裁切框、毛玻璃不闪烁的左右滑页。 */
 html.is-changing .transition-swup-fade {
-    @apply transition-all duration-200
+    transition: none;
 }
-/* 站内翻页同理：只做位移，不要 opacity。
-   opacity < 1 会让毛玻璃失效，动画结束时模糊才出现，看起来就是「突然变模糊」。
-   但这里连位移也不能加。上面那条规则给容器声明了 200ms 过渡，
-   Swup 会用这段时间等「离开」阶段；如果这段时间里给容器加位移（不管方向），
-   换内容时容器的回位和页面内部 .onload-animation 的上浮会叠在一起，
-   看起来就是内容先动一次、再跳一次，进场动画像播了两遍。
-   所以离开阶段容器保持不动，进场完全交给新页面自己的 .onload-animation。 */
+html.is-sliding,
+html.is-sliding body {
+    overflow-x: clip;
+}
+/* 站内 Swup 滑动切页时，停用子元素的垂直上浮动画，避免横纵叠加重影 */
+html.is-swup-nav .onload-animation {
+    animation: none !important;
+    opacity: 1 !important;
+}
 
 /* Fade-in animations for components */
 @keyframes fade-in-up {

@@ -51,25 +51,49 @@ export type Tag = {
 	count: number;
 };
 
+// 合并文章的 category 和 tags 为统一的去重标签列表
+export function getPostMergedTags(data: {
+	tags?: string[];
+	category?: string | null;
+}): string[] {
+	const out: string[] = [];
+	const seen = new Set<string>();
+	const push = (raw: unknown) => {
+		const t = String(raw ?? "").trim();
+		if (!t) return;
+		const key = t.toLowerCase();
+		if (seen.has(key)) return;
+		seen.add(key);
+		out.push(t);
+	};
+	if (data.category) push(data.category);
+	if (Array.isArray(data.tags)) {
+		for (const tag of data.tags) push(tag);
+	}
+	return out;
+}
+
 export async function getTagList(): Promise<Tag[]> {
 	const allBlogPosts = await getCollection<"posts">("posts", ({ data }) => {
 		return import.meta.env.PROD ? data.draft !== true : true;
 	});
 
 	const countMap: { [key: string]: number } = {};
-	allBlogPosts.forEach((post: { data: { tags: string[] } }) => {
-		post.data.tags.forEach((tag: string) => {
-			if (!countMap[tag]) countMap[tag] = 0;
-			countMap[tag]++;
+	const labelMap: { [key: string]: string } = {};
+	allBlogPosts.forEach((post) => {
+		getPostMergedTags(post.data).forEach((tag: string) => {
+			const k = tag.toLowerCase();
+			if (!labelMap[k]) labelMap[k] = tag;
+			countMap[k] = (countMap[k] || 0) + 1;
 		});
 	});
 
-	// sort tags
+	// 按文章数降序，其次按名称排序
 	const keys: string[] = Object.keys(countMap).sort((a, b) => {
-		return a.toLowerCase().localeCompare(b.toLowerCase());
+		return countMap[b] - countMap[a] || labelMap[a].localeCompare(labelMap[b], "zh-CN");
 	});
 
-	return keys.map((key) => ({ name: key, count: countMap[key] }));
+	return keys.map((key) => ({ name: labelMap[key], count: countMap[key] }));
 }
 
 export type Category = {
