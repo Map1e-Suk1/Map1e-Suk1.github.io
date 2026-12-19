@@ -4,9 +4,9 @@ import { Icon } from "astro-icon/components";
 
 <!-- There can't be a filter on parent element, or it will break `fixed` -->
 <div class="back-to-top-wrapper hidden lg:block">
-    <div id="back-to-top-btn" class="back-to-top-btn hide flex items-center rounded-2xl overflow-hidden transition" onclick="backToTop()">
-        <button aria-label="Back to Top" class="btn-card h-[3.75rem] w-[3.75rem]">
-            <Icon name="material-symbols:keyboard-arrow-up-rounded" class="mx-auto"></Icon>
+    <div id="back-to-top-btn" class="back-to-top-btn hide flex items-center rounded-2xl overflow-hidden" onclick="backToTop()">
+        <button aria-label="Back to Top" class="btn-card h-[3.75rem] w-[3.75rem] overflow-hidden">
+            <Icon name="material-symbols:keyboard-arrow-up-rounded" class="back-to-top-arrow mx-auto"></Icon>
         </button>
     </div>
 </div>
@@ -29,21 +29,67 @@ import { Icon } from "astro-icon/components";
     bottom: 10rem
     opacity: 1
     cursor: pointer
-    transform: translateX(5rem)
+    transform: translate3d(5rem, 0, 0) scale(1)
     pointer-events: auto
+    will-change: transform, opacity
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms cubic-bezier(0.22, 1, 0.36, 1)
     i
         font-size: 1.75rem
+    &:hover
+        transform: translate3d(5rem, 0, 0) scale(1.05)
     &.hide
-        transform: translateX(5rem) scale(0.9)
+        transform: translate3d(5rem, 8px, 0) scale(0.9)
         opacity: 0
         pointer-events: none
     &:active
-      transform: translateX(5rem) scale(0.9)
+        transform: translate3d(5rem, 0, 0) scale(0.93)
+        transition-duration: 120ms
+
+.back-to-top-btn :global(.back-to-top-arrow)
+    transform: translate3d(0, 0, 0)
+    opacity: 1
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease
+
+.back-to-top-btn:hover :global(.back-to-top-arrow)
+    transform: translate3d(0, -2px, 0)
+
+.back-to-top-btn:active :global(.back-to-top-arrow)
+    transform: translate3d(0, -6px, 0)
+    transition-duration: 120ms
+
+.back-to-top-btn[data-launching="true"] :global(.back-to-top-arrow)
+    transform: translate3d(0, -24px, 0)
+    opacity: 0
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out
+
+@media (prefers-reduced-motion: reduce)
+    .back-to-top-btn
+        will-change: auto
+        transition: opacity 160ms ease
+        &:hover, &:active
+            transform: translate3d(5rem, 0, 0)
+        &.hide
+            transform: translate3d(5rem, 0, 0)
+    .back-to-top-btn :global(.back-to-top-arrow),
+    .back-to-top-btn:hover :global(.back-to-top-arrow),
+    .back-to-top-btn:active :global(.back-to-top-arrow),
+    .back-to-top-btn[data-launching="true"] :global(.back-to-top-arrow)
+        transform: none
+        opacity: 1
+        transition: none
 
 </style>
 
 <script is:raw is:inline>
 function backToTop() {
-    window.scroll({ top: 0, behavior: 'smooth' });
+    const btn = document.getElementById('back-to-top-btn');
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (btn && !reduceMotion) {
+        btn.setAttribute('data-launching', 'true');
+        window.setTimeout(() => {
+            if (btn.isConnected) btn.removeAttribute('data-launching');
+        }, 420);
+    }
+    window.scroll({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
 }
 </script>

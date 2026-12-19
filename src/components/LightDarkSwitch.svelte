@@ -60,13 +60,13 @@ function hidePanel() {
 <!-- z-50 make the panel higher than other float panels -->
 <div class="relative z-50" role="menu" tabindex="-1" onmouseleave={hidePanel}>
     <button aria-label="Light/Dark Mode" role="menuitem" class="relative btn-plain scale-animation rounded-lg h-11 w-11 active:scale-90" id="scheme-switch" onclick={toggleScheme} onmouseenter={showPanel}>
-        <div class="absolute" class:opacity-0={mode !== LIGHT_MODE}>
+        <div class="theme-icon absolute inset-0 flex items-center justify-center" class:theme-icon-active={mode === LIGHT_MODE}>
             <Icon icon="material-symbols:wb-sunny-outline-rounded" class="text-[1.25rem]"></Icon>
         </div>
-        <div class="absolute" class:opacity-0={mode !== DARK_MODE}>
+        <div class="theme-icon absolute inset-0 flex items-center justify-center" class:theme-icon-active={mode === DARK_MODE}>
             <Icon icon="material-symbols:dark-mode-outline-rounded" class="text-[1.25rem]"></Icon>
         </div>
-        <div class="absolute" class:opacity-0={mode !== AUTO_MODE}>
+        <div class="theme-icon absolute inset-0 flex items-center justify-center" class:theme-icon-active={mode === AUTO_MODE}>
             <Icon icon="material-symbols:radio-button-partial-outline" class="text-[1.25rem]"></Icon>
         </div>
     </button>
@@ -99,3 +99,23 @@ function hidePanel() {
         </div>
     </div>
 </div>
+
+<style>
+    .theme-icon {
+        opacity: 0;
+        transform: rotate(-45deg) scale(0.65);
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+        pointer-events: none;
+    }
+    .theme-icon-active {
+        opacity: 1;
+        transform: rotate(0deg) scale(1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .theme-icon,
+        .theme-icon-active {
+            transform: none;
+            transition: opacity 160ms ease;
+        }
+    }
+</style>

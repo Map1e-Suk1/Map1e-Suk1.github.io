@@ -118,7 +118,7 @@ onMount(async () => {
                         <!-- dot and line -->
                         <div class="w-[15%] md:w-[10%] relative dash-line h-full flex items-center">
                             <div
-                                    class="transition-all mx-auto w-1 h-1 rounded group-hover:h-5
+                                    class="archive-dot mx-auto w-1 h-1 rounded group-hover:h-5
                        bg-[oklch(0.5_0.05_var(--hue))] group-hover:bg-[var(--primary)]
                        outline outline-4 z-50
                        outline-[var(--card-bg)]
@@ -129,8 +129,8 @@ onMount(async () => {
 
                         <!-- post title -->
                         <div
-                                class="w-[70%] md:max-w-[65%] md:w-[65%] text-left font-bold
-                     group-hover:translate-x-1 transition-all group-hover:text-[var(--primary)]
+                                class="archive-title w-[70%] md:max-w-[65%] md:w-[65%] text-left font-bold
+                     group-hover:translate-x-1 group-hover:text-[var(--primary)]
                      text-75 pr-8 whitespace-nowrap overflow-ellipsis overflow-hidden"
                         >
                             {post.data.title}
@@ -149,3 +149,24 @@ onMount(async () => {
         </div>
     {/each}
 </div>
+
+<style>
+    .archive-dot {
+        transition: height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    background-color 200ms ease,
+                    outline-color 200ms ease;
+    }
+    .archive-title {
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    color 180ms ease;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .archive-dot,
+        .archive-title {
+            transition: background-color 160ms ease, color 160ms ease, outline-color 160ms ease;
+        }
+        :global(.group:hover) .archive-title {
+            transform: none;
+        }
+    }
+</style>

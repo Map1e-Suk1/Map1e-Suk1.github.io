@@ -40,15 +40,16 @@ const isCurrentLink = (l: NavBarLink) => {
                 {siteConfig.title}
             </div>
         </a>
-        <div class="hidden md:flex">
+        <div id="nav-links" class="hidden md:flex relative items-center isolate">
+            <div id="nav-active-pill" aria-hidden="true" class="nav-active-pill"></div>
             {links.map((l) => {
                 const active = isCurrentLink(l);
                 return <a aria-label={l.name} href={l.external ? l.url : url(l.url)} target={l.external ? "_blank" : null}
                           data-nav-link data-nav-path={l.external ? "" : url(l.url)}
                           aria-current={active ? "page" : undefined}
-                          class:list={["btn-plain scale-animation rounded-lg h-11 font-bold px-5 active:scale-95", active && "nav-current"]}
+                          class:list={["group btn-plain scale-animation rounded-lg h-11 font-bold px-5 relative", active && "nav-current"]}
                 >
-                    <div class="flex items-center">
+                    <div class="relative z-10 flex items-center transition-transform duration-150 group-active:scale-95">
                         {l.name}
                         {l.external && <Icon name="fa6-solid:arrow-up-right-from-square" class="text-[0.875rem] transition -translate-y-[1px] ml-1 text-black/[0.2] dark:text-white/[0.2]"></Icon>}
                     </div>
@@ -113,8 +114,46 @@ function loadButtonScript() {
     }
 }
 
-// 导航栏在 Swup 的替换范围之外，站内翻页后要自己重新算一次当前页
-function syncCurrentNav() {
+// 导航栏在 Swup 的替换范围之外，站内翻页后要自己重新算一次当前页并驱动滑动高亮底块
+function positionNavPill(animate = true) {
+    const container = document.getElementById('nav-links');
+    const pill = document.getElementById('nav-active-pill');
+    if (!container || !pill) return;
+    if (container.offsetParent === null) return;
+
+    const activeEl = container.querySelector<HTMLElement>('a.nav-current');
+    if (!activeEl) {
+        pill.style.opacity = '0';
+        return;
+    }
+
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const containerRect = container.getBoundingClientRect();
+    const activeRect = activeEl.getBoundingClientRect();
+    const x = activeRect.left - containerRect.left - container.clientLeft;
+    const y = activeRect.top - containerRect.top - container.clientTop;
+    const w = activeRect.width;
+    const h = activeRect.height;
+
+    const isReady = container.getAttribute('data-pill-ready') === 'true';
+    if (!animate || !isReady || reduceMotion) {
+        pill.style.transition = 'none';
+        pill.style.width = `${w}px`;
+        pill.style.height = `${h}px`;
+        pill.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        pill.style.opacity = '1';
+        container.setAttribute('data-pill-ready', 'true');
+        void pill.offsetWidth;
+    } else {
+        pill.style.transition = 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease';
+        pill.style.width = `${w}px`;
+        pill.style.height = `${h}px`;
+        pill.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        pill.style.opacity = '1';
+    }
+}
+
+function syncCurrentNav(animate = true) {
     const here = window.location.pathname.endsWith('/') ? window.location.pathname : window.location.pathname + '/';
     document.querySelectorAll('[data-nav-link]').forEach((el) => {
         const raw = el.getAttribute('data-nav-path') || '';
@@ -128,13 +167,40 @@ function syncCurrentNav() {
         if (current) el.setAttribute('aria-current', 'page');
         else el.removeAttribute('aria-current');
     });
+    positionNavPill(animate);
 }
 
-syncCurrentNav();
+syncCurrentNav(false);
+window.addEventListener('resize', () => positionNavPill(false));
+if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => positionNavPill(false));
+}
+const navLinksEl = document.getElementById('nav-links');
+if (navLinksEl && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => positionNavPill(false)).observe(navLinksEl);
+}
 
-const setupCurrentNav = () => window.swup.hooks.on('page:view', syncCurrentNav);
+const setupCurrentNav = () => window.swup.hooks.on('page:view', () => syncCurrentNav(true));
 if (window.swup && window.swup.hooks) setupCurrentNav();
 else document.addEventListener('swup:enable', setupCurrentNav);
+
+// Esc 关闭导航栏相关浮层并把焦点归还给触发按钮
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const pairs: Array<[string, string]> = [
+        ['nav-menu-panel', 'nav-menu-switch'],
+        ['display-setting', 'display-settings-switch'],
+        ['light-dark-panel', 'scheme-switch'],
+    ];
+    for (const [panelId, triggerId] of pairs) {
+        const panel = document.getElementById(panelId);
+        if (panel && !panel.classList.contains('float-panel-closed')) {
+            panel.classList.add('float-panel-closed');
+            document.getElementById(triggerId)?.focus();
+            break;
+        }
+    }
+});
 
 loadButtonScript();
 </script>

@@ -97,7 +97,7 @@ export const friendsConfig: FriendsConfig = {
 			},
 			{
 				name: "aClosure",
-				url: "https://aclosure.github.io/",
+				url: "https://kur0sia.space/",
 				avatar: "/friends/aclosure.webp",
 				description: "Ciallo～(∠・ω< )⌒★",
 			},

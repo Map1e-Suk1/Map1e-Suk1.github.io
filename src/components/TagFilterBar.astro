@@ -15,19 +15,19 @@ const activeKey = activeTag ? activeTag.toLowerCase() : "";
 ---
 
 <div class:list={["flex justify-center", className]}>
-    <nav data-tag-filter-bar aria-label="标签筛选" class="card-base relative inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-full max-w-full">
+    <nav data-tag-filter-bar aria-label="标签筛选" class="card-base isolate relative inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-full max-w-full">
         <a
             href={url("/archive/")}
             data-active={!activeKey ? "true" : undefined}
             class:list={[
-                "relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-sm font-medium transition whitespace-nowrap",
+                "tag-filter-item relative inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-sm font-medium whitespace-nowrap",
                 !activeKey
                     ? "bg-[var(--primary)] text-white shadow-sm"
-                    : "text-75 hover:bg-[var(--btn-plain-bg-hover)] hover:text-[var(--primary)]",
+                    : "text-75 hover:text-[var(--primary)]",
             ]}
         >
-            <span>全部</span>
-            <span class:list={["text-xs", !activeKey ? "opacity-85" : "opacity-50"]}>{allPosts.length}</span>
+            <span class="tag-filter-label relative z-10">全部</span>
+            <span class:list={["tag-filter-label relative z-10 text-xs", !activeKey ? "opacity-85" : "opacity-50"]}>{allPosts.length}</span>
         </a>
 
         {tags.map((t) => {
@@ -37,16 +37,91 @@ const activeKey = activeTag ? activeTag.toLowerCase() : "";
                     href={getTagUrl(t.name)}
                     data-active={isActive ? "true" : undefined}
                     class:list={[
-                        "relative z-10 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-sm font-medium transition whitespace-nowrap",
+                        "tag-filter-item relative inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-sm font-medium whitespace-nowrap",
                         isActive
                             ? "bg-[var(--primary)] text-white shadow-sm"
-                            : "text-75 hover:bg-[var(--btn-plain-bg-hover)] hover:text-[var(--primary)]",
+                            : "text-75 hover:text-[var(--primary)]",
                     ]}
                 >
-                    <span>{t.name}</span>
-                    <span class:list={["text-xs", isActive ? "opacity-85" : "opacity-50"]}>{t.count}</span>
+                    <span class="tag-filter-label relative z-10">{t.name}</span>
+                    <span class:list={["tag-filter-label relative z-10 text-xs", isActive ? "opacity-85" : "opacity-50"]}>{t.count}</span>
                 </a>
             );
         })}
     </nav>
 </div>
+
+<style>
+    .tag-filter-item {
+        z-index: auto;
+        transition: color 180ms ease;
+    }
+    /* 所有标签共用 ::before 悬停底框（z:-10，低于蓝色滑块 z:1 与文字 z:10），点击新标签、滑块飞过来期间悬停底框不会突然消失 */
+    .tag-filter-item::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background-color: transparent;
+        transform: translate3d(0, 0, 0) scale(0.92);
+        transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+                    background-color 180ms ease;
+        z-index: -10;
+        pointer-events: none;
+    }
+    .tag-filter-item:hover::before {
+        background-color: var(--btn-plain-bg-hover);
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+    .tag-filter-item:not([data-active="true"]):hover::before {
+        transform: translate3d(0, 0, 0) scale(1.04);
+    }
+    /* 已选中的蓝色标签常态不叠底色；切换滑块飞入期间前 70ms 保留悬停底框防突兀消失，随后在滑块抵达前顺滑淡出，避免蓝色滑块回弹时底部露出静止灰框 */
+    .tag-filter-item[data-active="true"]::before {
+        opacity: 0;
+    }
+    :global([data-tag-filter-bar][data-pill-sliding="true"]) .tag-filter-item[data-active="true"]:hover::before {
+        animation: tag-hover-yield 300ms ease-out forwards;
+    }
+    @keyframes tag-hover-yield {
+        0%, 55% {
+            opacity: 1;
+            transform: translate3d(0, 0, 0) scale(1);
+        }
+        100% {
+            opacity: 0;
+            transform: translate3d(0, 0, 0) scale(0.96);
+        }
+    }
+    .tag-filter-item:active::before {
+        background-color: var(--btn-plain-bg-active);
+        transform: translate3d(0, 0, 0) scale(0.92);
+        transition-duration: 100ms;
+        transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tag-filter-label {
+        display: inline-block;
+        transform: translate3d(0, 0, 0);
+        transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .tag-filter-item:active .tag-filter-label {
+        transform: translate3d(0, 1px, 0);
+        transition-duration: 90ms;
+        transition-timing-function: ease-out;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        :global([data-tag-filter-bar][data-pill-sliding="true"]) .tag-filter-item[data-active="true"]:hover::before {
+            animation: none;
+            opacity: 0;
+        }
+        .tag-filter-item::before,
+        .tag-filter-item:hover::before,
+        .tag-filter-item:not([data-active="true"]):hover::before,
+        .tag-filter-item:active::before,
+        .tag-filter-label,
+        .tag-filter-item:active .tag-filter-label {
+            transform: none;
+            transition: background-color 160ms ease, color 160ms ease;
+        }
+    }
+</style>

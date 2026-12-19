@@ -42,20 +42,34 @@ const mergedTags = getPostMergedTags({ tags, category });
 
 const { remarkPluginFrontmatter } = await entry.render();
 ---
-<div class:list={["card-base flex flex-col md:flex-row w-full rounded-[var(--radius-large)] overflow-hidden relative", className]} style={style}>
-    <!-- 封面图统一放在卡片左侧（严格 3:2 比例） -->
+<div class:list={["post-card-hover flex flex-col md:flex-row w-full rounded-[var(--radius-large)] relative", className]} style={style}>
+    <!-- 独立视觉壳层（桌面端承载毛玻璃底框 + 左侧封面图，hover 时一起等比放大，图片四边永远严丝合缝贴住边框，文字层保持 1:1 不缩放、不跳字重） -->
+    <div aria-hidden="true" class="card-base post-card-shell hidden md:flex">
+        {hasCover && (
+            <div class="post-card-cover-wrap w-[258px] lg:w-[278px] shrink-0 h-full overflow-hidden relative">
+                <ImageWrapper src={image} basePath={path.join("content/posts/", getDir(entry.id))} alt=""
+                          class="post-card-cover w-full h-full">
+                </ImageWrapper>
+            </div>
+        )}
+    </div>
+
+    <!-- 移动端背景底框（移动端为上下堆叠，无 hover 放大需求） -->
+    <div aria-hidden="true" class="card-base md:hidden absolute inset-0 z-0 rounded-[var(--radius-large)] pointer-events-none"></div>
+
+    <!-- 封面图点击热区（桌面端透明占位保持点击与布局，移动端正常显示图片） -->
     {hasCover && (
         <a href={url} aria-label={title}
-           class="group block w-full aspect-[3/2] md:w-[250px] lg:w-[270px] shrink-0 overflow-hidden relative">
+           class="group block w-full aspect-[3/2] md:w-[250px] lg:w-[270px] shrink-0 overflow-hidden relative z-10 rounded-t-[var(--radius-large)] md:rounded-none">
             <ImageWrapper src={image} basePath={path.join("content/posts/", getDir(entry.id))} alt="Cover Image of the Post"
-                      class="w-full h-full transition duration-300 group-hover:scale-105">
+                      class="w-full h-full md:opacity-0 md:pointer-events-none">
             </ImageWrapper>
         </a>
     )}
 
     <!-- 主内容区（右侧为独立跳转按钮留出空间） -->
     <div class:list={[
-        "flex-1 min-w-0 py-5 md:py-6 flex flex-col justify-center relative",
+        "flex-1 min-w-0 py-5 md:py-6 flex flex-col justify-center relative z-10",
         hasCover ? "px-6 md:pl-7 md:pr-[4.5rem]" : "pl-6 md:pl-9 pr-6 md:pr-[4.5rem]"
     ]}>
         <a href={url}
@@ -75,10 +89,8 @@ const { remarkPluginFrontmatter } = await entry.render();
             <div class="flex flex-wrap items-center gap-1.5 mb-3">
                 {mergedTags.map((tag) => (
                     <a href={getTagUrl(tag)} aria-label={`View all posts with the ${tag} tag`}
-                       class="px-2.5 py-0.5 rounded-md text-xs font-medium transition
-                              bg-[var(--btn-regular-bg)] text-[var(--btn-content)]
-                              hover:bg-[var(--primary)] hover:text-white whitespace-nowrap">
-                        {tag}
+                       class="post-tag-chip relative px-2.5 py-0.5 rounded-md text-xs font-medium whitespace-nowrap">
+                        <span class="relative z-10">{tag}</span>
                     </a>
                 ))}
             </div>
@@ -106,13 +118,190 @@ const { remarkPluginFrontmatter } = await entry.render();
     </div>
 
     <!-- 独立跳转按钮：固定在最右侧 -->
-    <a href={url} aria-label={title} class="!hidden md:!flex btn-regular w-[3.25rem]
-     absolute right-3 top-3 bottom-3 rounded-xl bg-[var(--enter-btn-bg)]
-     hover:bg-[var(--enter-btn-bg-hover)] active:bg-[var(--enter-btn-bg-active)] active:scale-95
+    <a href={url} aria-label={title} class="post-card-enter !hidden md:!flex btn-regular w-[3.25rem]
+     absolute right-3 top-3 bottom-3 z-10 rounded-xl overflow-hidden bg-[var(--enter-btn-bg)]
+     hover:bg-[var(--enter-btn-bg-hover)] active:bg-[var(--enter-btn-bg-active)]
     ">
         <Icon name="material-symbols:chevron-right-rounded"
-              class="transition text-[var(--primary)] text-4xl mx-auto">
+              class="post-card-arrow text-[var(--primary)] text-4xl mx-auto">
         </Icon>
     </a>
 </div>
 <div class="transition border-t-[1px] border-dashed mx-6 border-black/10 dark:border-white/[0.15] last:border-t-0 md:hidden"></div>
+
+<style>
+    .post-card-hover {
+        position: relative;
+        isolation: isolate;
+    }
+    .post-card-shell {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        border-radius: var(--radius-large);
+        overflow: hidden;
+        pointer-events: none;
+        /* 将原本 .card-base 的外描边统一为内描边，与 ::after 蓝色内描边 100% 重合不出现双线错位 */
+        box-shadow: inset 0 0 0 1px var(--glass-border);
+        transform: translate3d(0, 0, 0) scale(1);
+        transform-origin: center center;
+        will-change: transform;
+        transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+                    background-color 220ms ease;
+    }
+    .post-card-shell::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0;
+        box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 48%, var(--glass-border));
+        transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .post-card-hover:hover .post-card-shell {
+        transform: translate3d(0, 0, 0) scale(1.018);
+    }
+    .post-card-hover:hover .post-card-shell::after {
+        opacity: 1;
+    }
+    /* 补偿卡片居中放大时封面右边界向左微移的几何偏移，让封面四边在 hover 时同步向外舒展、不被挤压 */
+    .post-card-cover-wrap {
+        clip-path: inset(0 8px 0 0);
+        transition: clip-path 320ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .post-card-hover:hover .post-card-cover-wrap {
+        clip-path: inset(0 0 0 0);
+    }
+    .post-card-hover :global(.post-card-cover) {
+        transform: translate3d(0, 0, 0) scale(1);
+        will-change: transform;
+        transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .post-card-hover:hover :global(.post-card-cover) {
+        transform: translate3d(0, 0, 0) scale(1.035);
+    }
+    .post-card-enter {
+        transform: translate3d(0, 0, 0) scale(1);
+        transform-origin: center center;
+        will-change: transform;
+        transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+                    background-color 180ms ease;
+    }
+    .post-card-hover:hover .post-card-enter {
+        transform: translate3d(7px, 0, 0) scale(1.018);
+    }
+    .post-card-enter:active {
+        transform: translate3d(0, 0, 0) scale(0.96);
+        transition-duration: 120ms;
+    }
+    .post-card-hover:hover .post-card-enter:active {
+        transform: translate3d(7px, 0, 0) scale(0.96);
+        transition-duration: 120ms;
+    }
+    .post-card-hover :global(.post-card-arrow) {
+        transform: translate3d(0, 0, 0);
+        opacity: 1;
+        transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+                    opacity 220ms ease;
+    }
+    .post-card-hover:hover :global(.post-card-arrow) {
+        transform: translate3d(3px, 0, 0);
+    }
+    .post-card-enter:hover :global(.post-card-arrow) {
+        transform: translate3d(5px, 0, 0);
+    }
+    .post-card-enter:active :global(.post-card-arrow) {
+        transform: translate3d(11px, 0, 0);
+        transition-duration: 140ms;
+    }
+    .post-card-enter[data-launching="true"] :global(.post-card-arrow) {
+        transform: translate3d(28px, 0, 0);
+        opacity: 0;
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    opacity 200ms ease-out;
+    }
+    /* 标签胶囊：只放大 ::before 背景层，文字不参与 scale，彻底避免字重变化与发虚 */
+    .post-tag-chip {
+        color: var(--btn-content);
+        transition: color 180ms ease;
+    }
+    .post-tag-chip::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background-color: var(--btn-regular-bg);
+        transform: translate3d(0, 0, 0) scale(1);
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+                    background-color 180ms ease;
+        z-index: 0;
+        pointer-events: none;
+    }
+    .post-tag-chip:hover {
+        color: #ffffff;
+    }
+    .post-tag-chip:hover::before {
+        background-color: var(--primary);
+        transform: translate3d(0, 0, 0) scale(1.06);
+    }
+    .post-tag-chip:active::before {
+        transform: translate3d(0, 0, 0) scale(0.95);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .post-card-shell,
+        .post-card-hover:hover .post-card-shell {
+            transform: none;
+            will-change: auto;
+            transition: background-color 160ms ease;
+        }
+        .post-card-enter,
+        .post-card-hover:hover .post-card-enter,
+        .post-card-enter:active,
+        .post-card-hover:hover .post-card-enter:active,
+        .post-card-hover :global(.post-card-cover),
+        .post-card-hover:hover :global(.post-card-cover),
+        .post-card-hover :global(.post-card-arrow),
+        .post-card-hover:hover :global(.post-card-arrow),
+        .post-card-enter:hover :global(.post-card-arrow),
+        .post-card-enter:active :global(.post-card-arrow),
+        .post-card-enter[data-launching="true"] :global(.post-card-arrow) {
+            transform: none;
+            opacity: 1;
+            will-change: auto;
+            transition: background-color 160ms ease, color 160ms ease;
+        }
+        .post-tag-chip::before,
+        .post-tag-chip:hover::before,
+        .post-tag-chip:active::before {
+            transform: none;
+            transition: background-color 160ms ease;
+        }
+        .post-card-cover-wrap,
+        .post-card-hover:hover .post-card-cover-wrap {
+            clip-path: inset(0 8px 0 0);
+            transition: none;
+        }
+        .post-card-shell::after {
+            transition: opacity 180ms ease;
+        }
+    }
+</style>
+
+<script>
+    const w = window as Window & { __postCardArrowLaunchBound?: boolean };
+    if (!w.__postCardArrowLaunchBound) {
+        w.__postCardArrowLaunchBound = true;
+        document.addEventListener("click", (e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            const target = e.target as Element | null;
+            const btn = target?.closest<HTMLElement>(".post-card-enter");
+            if (!btn) return;
+            btn.setAttribute("data-launching", "true");
+            window.setTimeout(() => {
+                if (btn.isConnected) btn.removeAttribute("data-launching");
+            }, 600);
+        });
+    }
+</script>
