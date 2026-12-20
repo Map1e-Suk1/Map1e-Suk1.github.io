@@ -1,0 +1,387 @@
+---
+/**
+ * 全站背景 WebGL 电影摇镜层（纯净原画 + 8-tap 纵向定向动态模糊 + 镜头微推呼吸感）
+ * - 零像素扭曲、零重影，100% 保持原画锐利与树干/人物零变形。
+ * - 仅首次进站播放（主页完整版 / 非主页 1.5s 快速版），落地后像素级无缝移交回底层 <img> 并释放 WebGL 上下文，阅读期间零持续 GPU 占用。
+ * - 不支持 WebGL、开启 prefers-reduced-motion 或配置关闭时，零闪烁退回静态/CSS 层。
+ */
+interface Props {
+	bgSrc: string;
+	introEnable: boolean;
+	blur: number;
+	duration: number;
+}
+
+const { bgSrc, introEnable, blur, duration } = Astro.props;
+---
+
+<div id="site-bg-stage" aria-hidden="true">
+	<img
+		id="site-bg-img"
+		src={bgSrc}
+		alt=""
+		fetchpriority="high"
+		decoding="sync"
+	/>
+	{
+		introEnable && (
+			<canvas
+				id="site-bg-gl"
+				class="site-bg-gl"
+				data-blur={blur}
+				data-duration={duration}
+			/>
+		)
+	}
+</div>
+
+<script>
+	const canvas = document.getElementById("site-bg-gl") as HTMLCanvasElement | null;
+	const imgEl = document.getElementById("site-bg-img") as HTMLImageElement | null;
+	const stageEl = document.getElementById("site-bg-stage") as HTMLElement | null;
+	const veilWorldEl = document.getElementById("intro-veil-world") as HTMLElement | null;
+	const glWin = window as Window & {
+		__siteBgGlMounted?: HTMLCanvasElement;
+		__introStart?: number;
+	};
+
+	const root = document.documentElement;
+	const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+	const isIntro = root.classList.contains("is-intro");
+
+	// 仅首次进站挂载一次；Swup 站内切页不重复执行
+	if (canvas && imgEl && stageEl && isIntro && !reduceMotion && glWin.__siteBgGlMounted !== canvas) {
+		glWin.__siteBgGlMounted = canvas;
+
+		const isFast = root.classList.contains("is-intro-fast");
+		const blurSetting = Math.max(0, Math.min(100, Number(canvas.dataset.blur ?? 65)));
+		const homeTotalSec = Math.max(2.0, Math.min(6.0, Number(canvas.dataset.duration ?? 3.8)));
+
+		// 主页：0.25/3.8 比例快起镜掠过树冠，再 3.55s 舒缓摇镜下移；非主页快速版：总计 1.5s
+		const totalSec = isFast ? 1.5 : homeTotalSec;
+		const holdSec = isFast ? 0.14 : totalSec * (0.25 / 3.8);
+		const panSec = Math.max(0.4, totalSec - holdSec);
+
+		const activateFallback = () => {
+			root.classList.remove("site-bg-gl-active");
+			root.classList.add("site-bg-gl-fallback");
+			canvas.style.display = "none";
+		};
+
+		// 精确求解 cubic-bezier(x1, y1, x2, y2) 及瞬时速度 dp/du
+		const makeCubicBezier = (x1: number, y1: number, x2: number, y2: number) => {
+			const cx = 3 * x1;
+			const bx = 3 * (x2 - x1) - cx;
+			const ax = 1 - cx - bx;
+			const cy = 3 * y1;
+			const by = 3 * (y2 - y1) - cy;
+			const ay = 1 - cy - by;
+
+			const sampleX = (t: number) => ((ax * t + bx) * t + cx) * t;
+			const sampleY = (t: number) => ((ay * t + by) * t + cy) * t;
+			const sampleDX = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+			const sampleDY = (t: number) => (3 * ay * t + 2 * by) * t + cy;
+
+			return (u: number): { p: number; v: number } => {
+				if (u <= 0) return { p: 0, v: 0 };
+				if (u >= 1) return { p: 1, v: 0 };
+				let t = u;
+				for (let i = 0; i < 6; i++) {
+					const err = sampleX(t) - u;
+					if (Math.abs(err) < 1e-5) break;
+					const dx = sampleDX(t);
+					if (Math.abs(dx) < 1e-6) break;
+					t = Math.max(0, Math.min(1, t - err / dx));
+				}
+				const dx = sampleDX(t);
+				const dy = sampleDY(t);
+				const rawVel = dx > 1e-5 ? dy / dx : 0;
+				return { p: sampleY(t), v: Math.max(0, rawVel) };
+			};
+		};
+
+		// 丝滑缓入缓出电影摇镜曲线（峰值斜率约 2.38）
+		const evalPanCurve = makeCubicBezier(0.42, 0.06, 0.24, 1.0);
+
+		const gl = (canvas.getContext("webgl", {
+			alpha: false,
+			antialias: false,
+			depth: false,
+			stencil: false,
+			premultipliedAlpha: false,
+			powerPreference: "high-performance",
+			preserveDrawingBuffer: false,
+		}) ||
+			canvas.getContext("experimental-webgl", {
+				alpha: false,
+				antialias: false,
+				depth: false,
+				stencil: false,
+			})) as WebGLRenderingContext | null;
+
+		if (!gl) {
+			activateFallback();
+		} else {
+			const vertSrc = `
+				attribute vec2 aPos;
+				void main() {
+					gl_Position = vec4(aPos, 0.0, 1.0);
+				}
+			`;
+
+			const fragSrc = `
+				precision highp float;
+
+				uniform sampler2D uTex;
+				uniform vec2 uViewport;
+				uniform vec2 uCanvasRes;
+				uniform float uStageSize;
+				uniform float uPanY;
+				uniform float uZoom;
+				uniform float uBlurAmt;
+
+				void main() {
+					// 将片元坐标精确映射为与 #site-bg-img 完全一致的 CSS 像素坐标（顶→底）
+					vec2 norm = vec2(gl_FragCoord.x / uCanvasRes.x, 1.0 - gl_FragCoord.y / uCanvasRes.y);
+					vec2 zoomedNorm = (norm - 0.5) / uZoom + 0.5;
+					vec2 px = zoomedNorm * uViewport;
+
+					float imgLeft = (uViewport.x - uStageSize) * 0.5;
+					float imgTop = uPanY * (uViewport.y - uStageSize);
+					vec2 uv = clamp(vec2((px.x - imgLeft) / uStageSize, (px.y - imgTop) / uStageSize), 0.0005, 0.9995);
+
+					// 静止/定格或模糊为 0 时直接 1-tap 零开销锐利采样
+					if (uBlurAmt <= 0.00025) {
+						gl_FragColor = texture2D(uTex, uv);
+						return;
+					}
+
+					// 沿 Y 轴对称 12-tap 高斯加权纵向定向动态模糊（高强度快门拉丝依然丝滑无重影、不眼花）
+					vec4 col = vec4(0.0);
+					col += texture2D(uTex, clamp(uv + vec2(0.0, -uBlurAmt * 1.000), 0.0005, 0.9995)) * 0.035;
+					col += texture2D(uTex, clamp(uv + vec2(0.0, -uBlurAmt * 0.818), 0.0005, 0.9995)) * 0.055;
+					col += texture2D(uTex, clamp(uv + vec2(0.0, -uBlurAmt * 0.636), 0.0005, 0.9995)) * 0.075;
+					col += texture2D(uTex, clamp(uv + vec2(0.0, -uBlurAmt * 0.455), 0.0005, 0.9995)) * 0.095;
+					col += texture2D(uTex, clamp(uv + vec2(0.0, -uBlurAmt * 0.273), 0.0005, 0.9995)) * 0.115;
+					col += texture2D(uTex, clamp(uv + vec2(0.0, -uBlurAmt * 0.091), 0.0005, 0.9995)) * 0.125;
+					col += texture2D(uTex, clamp(uv + vec2(0.0,  uBlurAmt * 0.091), 0.0005, 0.9995)) * 0.125;
+					col += texture2D(uTex, clamp(uv + vec2(0.0,  uBlurAmt * 0.273), 0.0005, 0.9995)) * 0.115;
+					col += texture2D(uTex, clamp(uv + vec2(0.0,  uBlurAmt * 0.455), 0.0005, 0.9995)) * 0.095;
+					col += texture2D(uTex, clamp(uv + vec2(0.0,  uBlurAmt * 0.636), 0.0005, 0.9995)) * 0.075;
+					col += texture2D(uTex, clamp(uv + vec2(0.0,  uBlurAmt * 0.818), 0.0005, 0.9995)) * 0.055;
+					col += texture2D(uTex, clamp(uv + vec2(0.0,  uBlurAmt * 1.000), 0.0005, 0.9995)) * 0.035;
+					gl_FragColor = col;
+				}
+			`;
+
+			const compile = (type: number, src: string) => {
+				const sh = gl.createShader(type);
+				if (!sh) return null;
+				gl.shaderSource(sh, src);
+				gl.compileShader(sh);
+				if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+					gl.deleteShader(sh);
+					return null;
+				}
+				return sh;
+			};
+
+			const vs = compile(gl.VERTEX_SHADER, vertSrc);
+			const fs = compile(gl.FRAGMENT_SHADER, fragSrc);
+			const prog = vs && fs ? gl.createProgram() : null;
+			if (prog && vs && fs) {
+				gl.attachShader(prog, vs);
+				gl.attachShader(prog, fs);
+				gl.linkProgram(prog);
+			}
+
+			if (!prog || !gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+				activateFallback();
+			} else {
+				gl.useProgram(prog);
+
+				const quadBuf = gl.createBuffer();
+				gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+				gl.bufferData(
+					gl.ARRAY_BUFFER,
+					new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+					gl.STATIC_DRAW,
+				);
+				const aPos = gl.getAttribLocation(prog, "aPos");
+				gl.enableVertexAttribArray(aPos);
+				gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+				const uTex = gl.getUniformLocation(prog, "uTex");
+				const uViewport = gl.getUniformLocation(prog, "uViewport");
+				const uCanvasRes = gl.getUniformLocation(prog, "uCanvasRes");
+				const uStageSize = gl.getUniformLocation(prog, "uStageSize");
+				const uPanY = gl.getUniformLocation(prog, "uPanY");
+				const uZoom = gl.getUniformLocation(prog, "uZoom");
+				const uBlurAmt = gl.getUniformLocation(prog, "uBlurAmt");
+
+				const uploadBgTexture = (source: HTMLImageElement) => {
+					const tex = gl.createTexture();
+					gl.activeTexture(gl.TEXTURE0);
+					gl.bindTexture(gl.TEXTURE_2D, tex);
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+					gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+					return tex;
+				};
+
+				const waitImg = (el: HTMLImageElement) =>
+					new Promise<HTMLImageElement>((resolve, reject) => {
+						if (el.complete && el.naturalWidth > 0) {
+							resolve(el);
+							return;
+						}
+						el.addEventListener("load", () => resolve(el), { once: true });
+						el.addEventListener("error", () => reject(new Error("bg load error")), { once: true });
+					});
+
+				let vw = 0;
+				let vh = 0;
+				let stageSize = 0;
+				let rafId = 0;
+				let finished = false;
+				let simTime = 0;
+				let prevNow = 0;
+
+				const syncSize = () => {
+					vw = stageEl.clientWidth || window.innerWidth;
+					vh = stageEl.clientHeight || window.innerHeight;
+					// 与 CSS 保持完全一致：横屏 max(100vw, 200vh)，竖屏/方形 max(100vw, 135vh)
+					stageSize = vw <= vh ? Math.max(vw, 1.35 * vh) : Math.max(vw, 2.0 * vh);
+					// 源图半屏实际仅 1024px 高：按 1× CSS 像素渲染（最高 1920 宽）兼顾锐度与满帧流畅度
+					const scaleCap = vw > 1920 ? 1920 / vw : 1;
+					const cw = Math.max(1, Math.round(vw * scaleCap));
+					const ch = Math.max(1, Math.round(vh * scaleCap));
+					if (canvas.width !== cw || canvas.height !== ch) {
+						canvas.width = cw;
+						canvas.height = ch;
+					}
+					gl.viewport(0, 0, cw, ch);
+					gl.uniform2f(uViewport, vw, vh);
+					gl.uniform2f(uCanvasRes, cw, ch);
+					gl.uniform1f(uStageSize, stageSize);
+				};
+
+				const finishAndRelease = () => {
+					if (finished) return;
+					finished = true;
+					if (rafId) {
+						window.cancelAnimationFrame(rafId);
+						rafId = 0;
+					}
+					window.removeEventListener("resize", syncSize);
+					document.removeEventListener("visibilitychange", onVisibility);
+
+					// 落地帧已与底层 #site-bg-img 像素级对齐：先标定完成态再切回静态图，随后释放 WebGL 上下文
+					root.classList.add("site-bg-gl-done");
+					root.classList.remove("site-bg-gl-active");
+					window.requestAnimationFrame(() => {
+						window.requestAnimationFrame(() => {
+							canvas.style.display = "none";
+							try {
+								gl.getExtension("WEBGL_lose_context")?.loseContext();
+							} catch {}
+						});
+					});
+				};
+
+				// 平衡档快门纵向模糊（默认 blur=65 对应约 0.0286 半行程，介于偏淡与过浓之间，不眼花也不糊成一片）
+				const blurFactor = (blurSetting / 100) * (isFast ? 0.050 : 0.044);
+
+				const renderFrame = (now: number) => {
+					if (finished) return;
+					if (prevNow > 0) {
+						const dt = Math.min(0.033, Math.max(0, (now - prevNow) / 1000));
+						simTime += dt;
+					}
+					prevNow = now;
+					const elapsed = simTime;
+
+					let panY = 0;
+					let velNorm = 0;
+					if (elapsed > holdSec) {
+						const u = Math.min(1, (elapsed - holdSec) / panSec);
+						const { p, v } = evalPanCurve(u);
+						panY = p;
+						velNorm = Math.min(1, v / 2.38);
+					}
+
+					const settled = elapsed >= totalSec;
+					if (settled) {
+						panY = 1;
+						velNorm = 0;
+					}
+
+					// 电影级镜头呼吸感：开场树冠轻推至 1.016×，摇镜落稳到伊蕾娜时丝滑收归 1.000×
+					const progressAll = Math.min(1, elapsed / totalSec);
+					const zoom = settled ? 1.0 : 1.0 + 0.016 * Math.sin(Math.PI * progressAll);
+
+					const screenFracY = stageSize > 0 ? vh / stageSize : 0.5;
+					const blurAmt = settled ? 0 : blurFactor * screenFracY * velNorm;
+
+					gl.uniform1f(uPanY, panY);
+					gl.uniform1f(uZoom, zoom);
+					gl.uniform1f(uBlurAmt, blurAmt);
+					gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+					// 同步更新入屏花瓣世界层位移：花瓣处于背景世界空间内，不粘在镜头上，镜头下摇时真实穿行于花瓣雨之间
+					if (veilWorldEl) {
+						const worldOffsetY = panY * (vh - stageSize);
+						veilWorldEl.style.transform = `translate3d(0, ${worldOffsetY.toFixed(2)}px, 0)`;
+					}
+
+					if (settled) {
+						finishAndRelease();
+						return;
+					}
+					rafId = window.requestAnimationFrame(renderFrame);
+				};
+
+				const onVisibility = () => {
+					if (finished) return;
+					if (document.hidden) {
+						if (rafId) {
+							window.cancelAnimationFrame(rafId);
+							rafId = 0;
+						}
+						prevNow = 0;
+					} else {
+						prevNow = performance.now();
+						if (!rafId) rafId = window.requestAnimationFrame(renderFrame);
+					}
+				};
+
+				waitImg(imgEl)
+					.then((bgImg) => {
+						if (finished) return;
+						uploadBgTexture(bgImg);
+						gl.uniform1i(uTex, 0);
+
+						syncSize();
+
+						const now = performance.now();
+						const bootElapsed = typeof glWin.__introStart === "number" ? (now - glWin.__introStart) / 1000 : 0;
+						simTime = Math.max(0, Math.min(bootElapsed, 0.15));
+						prevNow = now;
+
+						renderFrame(now);
+						root.classList.add("site-bg-gl-active");
+
+						if (!finished) {
+							window.addEventListener("resize", syncSize);
+							document.addEventListener("visibilitychange", onVisibility);
+						}
+					})
+					.catch(() => {
+						activateFallback();
+					});
+			}
+		}
+	}
+</script>

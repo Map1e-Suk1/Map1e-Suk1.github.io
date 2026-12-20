@@ -151,6 +151,11 @@ export const appearanceConfig = {
 	background: {
 		enable: true,
 		opacity: 0.35,
+		intro: {
+			enable: true, // 开启入屏樱花摇镜与纵向动感模糊（换普通背景图时关闭即可）
+			blur: 25, // 摇镜上下动感模糊强度（0~100，0 = 无模糊）
+			duration: 6, // 主页开场总时长（秒，2.0~6.0，花瓣与正文自动按比例联动）
+		},
 	},
 	fontFamily: "",
 	// 毛玻璃：卡片/悬浮面板底色百分比（越低越通透）+ 背景模糊 px
@@ -170,6 +175,11 @@ export const sakuraConfig = {
 	enable: true,
 	count: 40, // 花瓣数量上限（窄屏会自动按比例减少）
 	opacity: 0.25, // 花瓣最大不透明度
+	introEnable: true, // 是否开启主页首次进站的大片入场樱花
+	introCount: 35, // 入屏樱花数量（0~160）
+	introOpacity: 0.45, // 首屏入场樱花最大不透明度（0~1）
+	introSize: 80, // 入屏樱花大小缩放百分比（50~160）
+	introSpeed: 60, // 入屏樱花飘落速度百分比（50~200，越高越快）
 };
 
 export const licenseConfig: LicenseConfig = {

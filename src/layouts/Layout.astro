@@ -5,7 +5,8 @@ import "@fontsource/roboto/700.css";
 
 import ConfigCarrier from "@components/ConfigCarrier.astro";
 import SakuraEffect from "@components/misc/SakuraEffect.astro";
-import { appearanceConfig, profileConfig, siteConfig } from "@/config";
+import SiteBackgroundGL from "@components/misc/SiteBackgroundGL.astro";
+import { appearanceConfig, profileConfig, sakuraConfig, siteConfig } from "@/config";
 import {
 	AUTO_MODE,
 	BANNER_HEIGHT,
@@ -125,50 +126,145 @@ const bannerOffsetByPosition = {
 };
 const bannerOffset =
 	bannerOffsetByPosition[siteConfig.banner.position || "center"];
-// 首屏飘落的小樱花（纯静态生成 + 纯 CSS GPU 合成动画，无 JS 循环无滤镜，刷新瞬间也不卡）
+// 全站背景入屏樱花电影摇镜配置（供 Fuwari 管家读写）
+const bgIntroRaw = (
+	appearanceConfig.background as {
+		enable: boolean;
+		opacity: number;
+		intro?: { enable?: boolean; blur?: number; duration?: number };
+	}
+).intro;
+const bgIntroEnable = appearanceConfig.background.enable && bgIntroRaw?.enable !== false;
+const bgIntroBlur = Math.max(0, Math.min(100, Number(bgIntroRaw?.blur ?? 65)));
+const bgIntroDuration = Math.max(2.0, Math.min(6.0, Number(bgIntroRaw?.duration ?? 3.8)));
+// 主页完整版（默认 3.8s：0.25s 树冠快起镜 + 3.55s 舒缓摇镜）vs 非主页 1.5s 快速版；花瓣/淡入全部按比例联动
+const introTotalSec = isHomePage ? bgIntroDuration : 1.5;
+const introHoldSec = isHomePage ? introTotalSec * (0.25 / 3.8) : 0.14;
+const introPanSec = Math.max(0.4, introTotalSec - introHoldSec);
+const introSettleSec = introTotalSec + (isHomePage ? 0.1 : 0.05);
+const introUiDelaySec = isHomePage ? introTotalSec * 0.73 : 0.85;
+const introUiDurSec = isHomePage ? Math.max(0.55, introTotalSec * 0.26) : 0.65;
+const sakuraCfg = sakuraConfig as {
+	enable: boolean;
+	count: number;
+	opacity: number;
+	introEnable?: boolean;
+	introCount?: number;
+	introOpacity?: number;
+	introSize?: number;
+	introSpeed?: number;
+};
+const introPetalsEnable = bgIntroEnable && isHomePage && sakuraCfg.introEnable !== false;
+const introPetalCount = Math.max(0, Math.min(160, Math.round(Number(sakuraCfg.introCount ?? 80))));
+const introPetalOpacity = Math.max(0, Math.min(1, Number(sakuraCfg.introOpacity ?? 0.3)));
+const introPetalSizeScale = Math.max(0.5, Math.min(1.6, Number(sakuraCfg.introSize ?? 100) / 100));
+const introPetalSpeedScale = Math.max(0.5, Math.min(2.0, Number(sakuraCfg.introSpeed ?? 100) / 100));
+// 入屏花瓣拥有完全独立的单瓣飘落速度（不被镜头时长拖成慢动作），
+// 但「出发时间窗」覆盖整个摇镜下行过程，且中下空域分布充足，确保镜头一路下移全程都有花瓣穿行不空屏
+const introPetalDurScale = 1 / introPetalSpeedScale;
+const introSpawnSpanMs = Math.max(2400, Math.round(introTotalSec * 1000 * 0.76));
+const introMaxPetalMs = introPetalsEnable && introPetalCount > 0 && introPetalOpacity > 0
+	? Math.round(introSpawnSpanMs + 4500 * introPetalDurScale + 450)
+	: 0;
+const introCleanupMs = isHomePage
+	? Math.max(Math.round(introTotalSec * 1000 + 500), introMaxPetalMs)
+	: 1850;
+// 首屏入场樱花：位于背景「世界空间」内，从右上樱花树冠吹出并沿柔和 S 形曲线独立斜飘向左下，镜头摇移时真实穿行其间
 const introPetalColors = ["#fbcfe8", "#f9a8d4", "#fce7f3", "#ffd6e7", "#f472b6"];
-const introMiniPetals = Array.from({ length: 80 }, (_, i) => {
-	const r = (seed: number) => {
-		const x = Math.sin(seed * 9301 + 49297) * 233280;
-		return x - Math.floor(x);
-	};
-	const firstWave = i < 14;
-	const fromTop = r(i * 3 + 1) < 0.5;
-	// 覆盖整个上边缘与左边缘（含左下角），左侧起点紧贴边缘让左下角同步跟上
-	const x0 = firstWave
-		? `${(-4 + r(i * 5 + 2) * 94).toFixed(1)}vw`
-		: fromTop
-			? `${(-6 + r(i * 5 + 2) * 102).toFixed(1)}vw`
-			: `${(-3 - r(i * 5 + 2) * 4).toFixed(1)}vw`;
-	const y0 = firstWave
-		? `${(-4 + r(i * 7 + 3) * 96).toFixed(1)}vh`
-		: fromTop
-			? `${(-4 - r(i * 7 + 3) * 4).toFixed(1)}vh`
-			: `${(-4 + r(i * 7 + 3) * 98).toFixed(1)}vh`;
-	const dx = 88 + r(i * 11 + 4) * 50;
-	const dy = 82 + r(i * 13 + 5) * 46;
-	const sway = (r(i * 17 + 6) > 0.5 ? 1 : -1) * (24 + r(i * 19 + 7) * 32);
-	const xMid = `calc(${x0} + ${(dx * 0.52).toFixed(1)}vw)`;
-	const yMid = `calc(${y0} + ${(dy * 0.48).toFixed(1)}vh + ${sway.toFixed(0)}px)`;
-	const x1 = `calc(${x0} + ${dx.toFixed(1)}vw)`;
-	const y1 = `calc(${y0} + ${dy.toFixed(1)}vh)`;
-	const r0 = Math.round(-60 + r(i * 23 + 8) * 120);
-	const r1 = r0 + Math.round((r(i * 29 + 9) > 0.5 ? 1 : -1) * (180 + r(i * 31 + 10) * 180));
-	const size = Math.round(40 + r(i * 37 + 11) * 38);
-	const progress = i / 79; const delay = firstWave ? Math.round(r(i * 41 + 12) * 150) : Math.round(Math.pow(progress, 1.65) * 4500 + r(i * 41 + 12) * 160);
-	const dur = Math.round(3200 + r(i * 43 + 13) * 1000);
-	const op = (0.55 + r(i * 47 + 14) * 0.35).toFixed(2);
-	const color = introPetalColors[i % introPetalColors.length];
-	return {
-		color,
-		size,
-		style: `--x0:${x0};--y0:${y0};--xm:${xMid};--ym:${yMid};--x1:${x1};--y1:${y1};--r0:${r0}deg;--r1:${r1}deg;--pt:${delay}ms;--pd:${dur}ms;--po:${op};`,
-	};
-});
+const introMiniPetals =
+	introPetalsEnable && introPetalCount > 0 && introPetalOpacity > 0
+		? Array.from({ length: introPetalCount }, (_, i) => {
+				const r = (seed: number) => {
+					const x = Math.sin(seed * 9301 + 49297) * 233280;
+					return x - Math.floor(x);
+				};
+				const firstWaveCount = Math.max(1, Math.round(introPetalCount * 0.22));
+				const lowerAirStart = Math.round(introPetalCount * 0.55);
+				const firstWave = i < firstWaveCount;
+				const inLowerAir = i >= lowerAirStart;
+				const fromRightEdge = !firstWave && !inLowerAir && r(i * 3 + 1) < 0.36;
+
+				// 世界空间坐标（y=0 为樱花树冠顶端，y=100vh~200vh 为下方伊蕾娜区域）
+				let x0Val: number;
+				let y0Val: number;
+				if (firstWave) {
+					// 开场瞬间已在右上树冠周边飘起的第一批花瓣
+					x0Val = 36 + r(i * 5 + 2) * 68;
+					y0Val = -6 + r(i * 7 + 3) * 58;
+				} else if (inLowerAir) {
+					// 覆盖中下层空域（45vh~152vh）的花瓣：随镜头一路下移持续穿行并柔和飘过伊蕾娜
+					const lowerIdx = i - lowerAirStart;
+					const lowerTotal = Math.max(1, introPetalCount - lowerAirStart - 1);
+					const lowerProg = lowerIdx / lowerTotal;
+					x0Val = 38 + r(i * 5 + 2) * 76;
+					y0Val = 42 + lowerProg * 106 + (r(i * 7 + 3) - 0.5) * 26;
+				} else if (fromRightEdge) {
+					// 右侧树冠外沿持续吹出
+					x0Val = 92 + r(i * 5 + 2) * 14;
+					y0Val = -4 + r(i * 7 + 3) * 64;
+				} else {
+					// 顶部中右樱花树冠区持续吹出
+					x0Val = 28 + r(i * 5 + 2) * 80;
+					y0Val = -6 + r(i * 7 + 3) * 24;
+				}
+
+				// 各自独立的斜向飘落行程 + 轻柔 S 形随风左右摆动
+				const dx = -(78 + r(i * 11 + 4) * 56);
+				const dy = inLowerAir
+					? 95 + r(i * 13 + 5) * 52
+					: 132 + r(i * 13 + 5) * 62;
+				const swaySign = r(i * 17 + 6) > 0.5 ? 1 : -1;
+				const swayX = swaySign * (3.2 + r(i * 19 + 7) * 4.6);
+				const swayY = (r(i * 21 + 3) - 0.5) * 6.5;
+
+				const x0 = `${x0Val.toFixed(1)}vw`;
+				const y0 = `${y0Val.toFixed(1)}vh`;
+				const x1 = `${(x0Val + dx * 0.34 + swayX).toFixed(1)}vw`;
+				const y1 = `${(y0Val + dy * 0.32 + swayY).toFixed(1)}vh`;
+				const x2 = `${(x0Val + dx * 0.68 - swayX * 0.85).toFixed(1)}vw`;
+				const y2 = `${(y0Val + dy * 0.66 - swayY * 0.6).toFixed(1)}vh`;
+				const x3 = `${(x0Val + dx).toFixed(1)}vw`;
+				const y3 = `${(y0Val + dy).toFixed(1)}vh`;
+
+				const r0 = Math.round(-60 + r(i * 23 + 8) * 120);
+				const spinTotal = 190 + r(i * 31 + 10) * 210;
+				const r1 = Math.round(r0 - spinTotal * 0.34);
+				const r2 = Math.round(r0 - spinTotal * 0.68);
+				const r3 = Math.round(r0 - spinTotal);
+
+				const size = Math.round((38 + r(i * 37 + 11) * 38) * introPetalSizeScale);
+				let delay: number;
+				if (firstWave) {
+					delay = Math.round(r(i * 41 + 12) * 180);
+				} else if (inLowerAir) {
+					// 按垂直位置与进度在摇镜中后段均匀接续出现，镜头摇到哪儿哪儿就有花瓣飘过
+					const lowerIdx = i - lowerAirStart;
+					const lowerTotal = Math.max(1, introPetalCount - lowerAirStart - 1);
+					const lowerProg = lowerIdx / lowerTotal;
+					delay = Math.round(
+						introSpawnSpanMs * (0.14 + lowerProg * 0.86) + (r(i * 41 + 12) - 0.5) * 260,
+					);
+				} else {
+					const upperIdx = i - firstWaveCount;
+					const upperTotal = Math.max(1, lowerAirStart - firstWaveCount - 1);
+					const upperProg = upperIdx / upperTotal;
+					delay = Math.round(upperProg * introSpawnSpanMs * 0.58 + r(i * 41 + 12) * 180);
+				}
+				delay = Math.max(0, delay);
+				const dur = Math.round((3200 + r(i * 43 + 13) * 1200) * introPetalDurScale);
+				const op = ((0.62 + r(i * 47 + 14) * 0.38) * introPetalOpacity).toFixed(2);
+				const color = introPetalColors[i % introPetalColors.length];
+				return {
+					color,
+					size,
+					style: `--x0:${x0};--y0:${y0};--x1:${x1};--y1:${y1};--x2:${x2};--y2:${y2};--x3:${x3};--y3:${y3};--r0:${r0}deg;--r1:${r1}deg;--r2:${r2}deg;--r3:${r3}deg;--pt:${delay}ms;--pd:${dur}ms;--po:${op};`,
+				};
+			})
+		: [];
 ---
 
 <!DOCTYPE html>
-<html lang={siteLang} class={`bg-[var(--page-bg)] transition text-[14px] md:text-[16px]${appearanceConfig.background.enable ? " has-site-bg" : ""}`}
+<html lang={siteLang} class={`bg-[var(--page-bg)] transition text-[14px] md:text-[16px]${appearanceConfig.background.enable ? " has-site-bg" : ""}${bgIntroEnable ? " has-site-bg-intro" : ""}`}
 	  data-overlayscrollbars-initialize
 >
 	<head>
@@ -203,9 +299,12 @@ const introMiniPetals = Array.from({ length: 80 }, (_, i) => {
 				  media={favicon.theme && `(prefers-color-scheme: ${favicon.theme})`}
 			/>
 		))}
+		{appearanceConfig.background.enable && (
+			<link rel="preload" as="image" href={siteBackground.src} fetchpriority="high" />
+		)}
 
 		<!-- Set the theme before the page is rendered to avoid a flash -->
-		<script is:inline define:vars={{DEFAULT_THEME, LIGHT_MODE, DARK_MODE, AUTO_MODE, BANNER_HEIGHT_EXTEND, PAGE_WIDTH, configHue, themeColorFixed}}>
+		<script is:inline define:vars={{DEFAULT_THEME, LIGHT_MODE, DARK_MODE, AUTO_MODE, BANNER_HEIGHT_EXTEND, PAGE_WIDTH, configHue, themeColorFixed, bgIntroEnable, isHomePage, introTotalSec, introCleanupMs}}>
 			// Load the theme from local storage
 			const theme = localStorage.getItem('theme') || DEFAULT_THEME;
 			switch (theme) {
@@ -228,15 +327,20 @@ const introMiniPetals = Array.from({ length: 80 }, (_, i) => {
 			const hue = themeColorFixed ? configHue : (localStorage.getItem('hue') || configHue);
 			document.documentElement.style.setProperty('--hue', hue);
 
-			// 首次进入站点：樱花从左上飘落至右下（不遮挡画面，Swup 站内翻页不重复触发）
+			// 首次进入站点：主页播完整版樱花摇镜与世界空间入场花瓣，非主页直达播 1.5s 快速版（Swup 站内翻页不重复触发）
 			const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-			if (!window.__introPlayed && !reduceMotion) {
+			if (bgIntroEnable && !window.__introPlayed && !reduceMotion) {
 				window.__introPlayed = true;
+				window.__introStart = performance.now();
+				window.__introTotalMs = Math.round(introTotalSec * 1000);
 				document.documentElement.classList.add('is-intro');
+				if (!isHomePage) {
+					document.documentElement.classList.add('is-intro-fast');
+				}
 				window.__finishIntro = () => {
-					document.documentElement.classList.remove('is-intro');
+					document.documentElement.classList.remove('is-intro', 'is-intro-fast');
 				};
-				window.__introFallbackTimer = window.setTimeout(window.__finishIntro, 9100);
+				window.__introFallbackTimer = window.setTimeout(window.__finishIntro, introCleanupMs);
 			}
 
 			// calculate the --banner-height-extend, which needs to be a multiple of 4 to avoid blurry text
@@ -252,41 +356,82 @@ const introMiniPetals = Array.from({ length: 80 }, (_, i) => {
 			'glass-blur': ((appearanceConfig.glass && appearanceConfig.glass.enable !== false) ? appearanceConfig.glass.blur : 0) + "px",
 			'site-bg': `url("${siteBackground.src}")`,
 			'site-bg-opacity': String(appearanceConfig.background.enable ? appearanceConfig.background.opacity : 0),
+			'intro-hold': `${introHoldSec.toFixed(3)}s`,
+			'intro-pan': `${introPanSec.toFixed(3)}s`,
+			'intro-settle': `${introSettleSec.toFixed(3)}s`,
+			'intro-ui-delay': `${introUiDelaySec.toFixed(3)}s`,
+			'intro-ui-dur': `${introUiDurSec.toFixed(3)}s`,
+			'intro-fallback-blur': `${((bgIntroBlur / 100) * 4.2).toFixed(2)}px`,
 			'font-bio': bioFontStack || "inherit",
 			'font-title': titleFontStack || "inherit",
 			'font-name': nameFontStack || "inherit",
 			'title-size': `${titleSizePx}px`,
 			'bio-scale': bioFontStack ? "1.6" : "1",
 		}}>
-			/* 首屏小樱花从左上飘落至右下（纯 CSS GPU 合成 transform，无滤镜无 JS 循环，首帧零卡顿） */
+			/* 首屏入场樱花：世界空间独立层，不跟随镜头移动，镜头下摇时自然穿行于飘落的花瓣之间 */
 			#intro-veil {
 				display: none;
 			}
-			html.is-intro #intro-veil {
-				display: block;
-				position: fixed;
-				inset: 0;
-				z-index: 500;
-				pointer-events: none;
-				overflow: hidden;
-			}
-			html.is-intro .intro-mini-petal {
+			#intro-veil-world {
 				position: absolute;
-				top: 0;
-				left: 0;
-				opacity: 0;
-				will-change: transform, opacity;
-				/* 位移和透明度拆成两条独立动画：位移只有 0%->100% 一段完整缓出曲线（风吹入后渐缓飘散），不会在中途顿一下 */
-				animation:
-					intro-mini-petal-move var(--pd) cubic-bezier(0.32, 0.36, 0.68, 0.94) var(--pt) both,
-					intro-mini-petal-fade var(--pd) linear var(--pt) both;
+				inset: 0;
+				will-change: transform;
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				html.is-intro:not(.is-intro-fast) #intro-veil {
+					display: block;
+					position: fixed;
+					inset: 0;
+					z-index: 500;
+					pointer-events: none;
+					overflow: hidden;
+				}
+				/* 无 WebGL 兜底时，花瓣世界层同步沿垂直方向随场景上移，保持与背景同一世界坐标系 */
+				html.has-site-bg-intro.is-intro.site-bg-gl-fallback:not(.is-intro-fast) #intro-veil-world {
+					animation: intro-world-pan var(--intro-pan) cubic-bezier(0.42, 0.06, 0.24, 1) var(--intro-hold) both;
+				}
+				html.is-intro:not(.is-intro-fast) .intro-mini-petal {
+					position: absolute;
+					top: 0;
+					left: 0;
+					opacity: 0;
+					will-change: transform, opacity;
+					/* 4 段式 S 形轻柔随风飘摆轨迹，完全独立于镜头移动 */
+					animation:
+						intro-mini-petal-move var(--pd) linear var(--pt) both,
+						intro-mini-petal-fade var(--pd) linear var(--pt) both;
+				}
+			}
+			@keyframes intro-world-pan {
+				0% {
+					transform: translate3d(0, 0, 0);
+				}
+				100% {
+					transform: translate3d(0, calc(100vh - max(100vw, 200vh)), 0);
+				}
+			}
+			@media (max-aspect-ratio: 1/1) {
+				@keyframes intro-world-pan {
+					0% {
+						transform: translate3d(0, 0, 0);
+					}
+					100% {
+						transform: translate3d(0, calc(100vh - max(100vw, 135vh)), 0);
+					}
+				}
 			}
 			@keyframes intro-mini-petal-move {
 				0% {
-					transform: translate3d(var(--x0), var(--y0), 0) rotate(var(--r0)) scale(0.88);
+					transform: translate3d(var(--x0), var(--y0), 0) rotate(var(--r0)) scale(0.9);
+				}
+				33% {
+					transform: translate3d(var(--x1), var(--y1), 0) rotate(var(--r1)) scale(0.96);
+				}
+				67% {
+					transform: translate3d(var(--x2), var(--y2), 0) rotate(var(--r2)) scale(1.02);
 				}
 				100% {
-					transform: translate3d(var(--x1), var(--y1), 0) rotate(var(--r1)) scale(1);
+					transform: translate3d(var(--x3), var(--y3), 0) rotate(var(--r3)) scale(1.04);
 				}
 			}
 			@keyframes intro-mini-petal-fade {
@@ -295,18 +440,149 @@ const introMiniPetals = Array.from({ length: 80 }, (_, i) => {
 				65% { opacity: var(--po, 0.76); }
 				100% { opacity: 0; }
 			}
-			/* 全站背景图：固定铺满屏幕，不透明度由 appearanceConfig.background.opacity 控制 */
-			html::before {
-				content: "";
+			/* 全站背景层：关掉樱花摇镜时以常规铺满展示；开启时按 1:1 拼接大图定位（上半樱花树冠，下半伊蕾娜） */
+			:global(#site-bg-stage) {
 				position: fixed;
 				inset: 0;
 				z-index: -1;
 				pointer-events: none;
-				background-image: var(--site-bg);
-				background-size: cover;
-				background-position: center;
-				background-repeat: no-repeat;
-				opacity: var(--site-bg-opacity, 0.3);
+				overflow: hidden;
+				opacity: var(--site-bg-opacity, 0.35);
+			}
+			:global(#site-bg-img) {
+				position: absolute;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				max-width: none;
+				object-fit: cover;
+				object-position: center;
+				user-select: none;
+				-webkit-user-drag: none;
+			}
+			html.has-site-bg-intro :global(#site-bg-img) {
+				inset: auto;
+				top: 0;
+				left: 50%;
+				width: max(100vw, 200vh);
+				height: max(100vw, 200vh);
+				transform: translate3d(-50%, calc(100vh - 100%), 0);
+			}
+			:global(#site-bg-gl) {
+				position: absolute;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				display: block;
+				opacity: 0;
+				pointer-events: none;
+			}
+			html.site-bg-gl-active :global(#site-bg-gl) {
+				opacity: 1;
+			}
+			/* 首次入屏：默认静态落稳态，仅在允许动效时启用入屏摇镜与 WebGL 局部风场 */
+			@media (prefers-reduced-motion: no-preference) {
+				html.has-site-bg-intro.is-intro :global(#site-bg-stage) {
+					animation: intro-bg-settle var(--intro-settle) cubic-bezier(0.4, 0, 0.2, 1) both;
+					will-change: opacity;
+				}
+				/* WebGL 纹理上传完成前的首帧稳稳停在树冠顶部，零跳闪 */
+				html.has-site-bg-intro.is-intro:not(.site-bg-gl-active):not(.site-bg-gl-done):not(.site-bg-gl-fallback) :global(#site-bg-img) {
+					transform: translate3d(-50%, 0, 0);
+				}
+				/* 无 WebGL 兜底：平滑退回 CSS 摇镜 + 模糊 */
+				html.has-site-bg-intro.is-intro.site-bg-gl-fallback :global(#site-bg-img) {
+					animation:
+						intro-bg-pan var(--intro-pan) cubic-bezier(0.42, 0.06, 0.24, 1) var(--intro-hold) both,
+						intro-bg-blur var(--intro-pan) linear var(--intro-hold) both;
+					will-change: transform, filter;
+				}
+				/* 真·磨砂凝结 + 极轻上浮：绝不给外层容器加 opacity，避免触发浏览器 Backdrop Root 导致毛玻璃最后一帧「啪」闪 */
+				html.has-site-bg-intro.is-intro :global(.card-base) {
+					animation: intro-glass-condense var(--intro-ui-dur) cubic-bezier(0.22, 1, 0.36, 1) var(--intro-ui-delay) backwards;
+					animation-delay: var(--intro-ui-delay) !important;
+				}
+				html.has-site-bg-intro.is-intro :global(#navbar > .card-base) {
+					animation-name: intro-glass-condense-top;
+				}
+				html.has-site-bg-intro.is-intro :global(.card-base > :not(.float-panel):not(.card-base)) {
+					animation: intro-content-in calc(var(--intro-ui-dur) * 0.92) cubic-bezier(0.22, 1, 0.36, 1) calc(var(--intro-ui-delay) + 70ms) backwards;
+				}
+				html.has-site-bg-intro.is-intro :global(#content-wrapper > :not(.card-base):not(:has(.card-base))),
+				html.has-site-bg-intro.is-intro :global(#main-grid > .footer),
+				html.has-site-bg-intro.is-intro :global(#banner-credit) {
+					animation: intro-block-in var(--intro-ui-dur) cubic-bezier(0.22, 1, 0.36, 1) var(--intro-ui-delay) backwards;
+					animation-delay: var(--intro-ui-delay) !important;
+				}
+			}
+			@keyframes intro-bg-pan {
+				0% {
+					transform: translate3d(-50%, 0, 0) scale(1);
+				}
+				42% {
+					transform: translate3d(-50%, calc((100vh - 100%) * 0.48), 0) scale(1.012);
+				}
+				100% {
+					transform: translate3d(-50%, calc(100vh - 100%), 0) scale(1);
+				}
+			}
+			@keyframes intro-bg-blur {
+				0%, 10% {
+					filter: blur(0px);
+				}
+				32% {
+					filter: blur(var(--intro-fallback-blur, 2.5px));
+				}
+				52% {
+					filter: blur(calc(var(--intro-fallback-blur, 2.5px) * 0.8));
+				}
+				84%, 100% {
+					filter: blur(0px);
+				}
+			}
+			@keyframes intro-bg-settle {
+				0%, 62% {
+					opacity: 0.96;
+				}
+				100% {
+					opacity: var(--site-bg-opacity, 0.35);
+				}
+			}
+			@keyframes intro-glass-condense {
+				from {
+					transform: translate3d(0, 18px, 0);
+					background-color: transparent;
+					backdrop-filter: blur(0px) saturate(1);
+					-webkit-backdrop-filter: blur(0px) saturate(1);
+					box-shadow: 0 0 0 1px transparent;
+				}
+			}
+			@keyframes intro-glass-condense-top {
+				from {
+					transform: translate3d(0, -10px, 0);
+					background-color: transparent;
+					backdrop-filter: blur(0px) saturate(1);
+					-webkit-backdrop-filter: blur(0px) saturate(1);
+					box-shadow: 0 0 0 1px transparent;
+				}
+			}
+			@keyframes intro-content-in {
+				from {
+					opacity: 0;
+				}
+			}
+			@keyframes intro-block-in {
+				from {
+					opacity: 0;
+					transform: translate3d(0, 16px, 0);
+				}
+			}
+			/* 竖屏移动端收敛裁切，避免树干和人物偏出视野 */
+			@media (max-aspect-ratio: 1/1) {
+				html.has-site-bg-intro :global(#site-bg-img) {
+					width: max(100vw, 135vh);
+					height: max(100vw, 135vh);
+				}
 			}
 			/* 开了全站背景图时，页面底色换成中性灰：
 			   背景图是半透明铺在页面底色上的，页面底色带主题色相就会把整张图染成那个颜色 */
@@ -373,19 +649,31 @@ const introMiniPetals = Array.from({ length: 80 }, (_, i) => {
 	<body class=" min-h-screen transition " class:list={[{"lg:is-home": isHomePage, "enable-banner": enableBanner, "no-sidebar": hideSidebar}]}
 		  data-overlayscrollbars-initialize
 	>
+		{appearanceConfig.background.enable && (
+			<SiteBackgroundGL
+				bgSrc={siteBackground.src}
+				introEnable={bgIntroEnable}
+				blur={bgIntroBlur}
+				duration={bgIntroDuration}
+			/>
+		)}
 		<ConfigCarrier></ConfigCarrier>
 		<slot />
 
 		<SakuraEffect />
 
-		<!-- 首屏小樱花从左上飘落至右下（纯 CSS 合成层，只在首次进入站点时播放一次） -->
-		<div id="intro-veil" aria-hidden="true">
-			{introMiniPetals.map((p) => (
-				<svg class="intro-mini-petal" width={p.size} height={p.size} style={p.style} viewBox="0 0 32 32" fill="none">
-					<path d="M16 3C11 8 6 14 8 21C9.5 26 13.5 28 16 25C18.5 28 22.5 26 24 21C26 14 21 8 16 3Z" fill={p.color} />
-				</svg>
-			))}
-		</div>
+		<!-- 首屏入场樱花：世界空间独立运动层，不跟随镜头移动（仅主页首次进站播放一次） -->
+		{introMiniPetals.length > 0 && (
+			<div id="intro-veil" aria-hidden="true">
+				<div id="intro-veil-world">
+					{introMiniPetals.map((p) => (
+						<svg class="intro-mini-petal" width={p.size} height={p.size} style={p.style} viewBox="0 0 32 32" fill="none">
+							<path d="M16 3C11 8 6 14 8 21C9.5 26 13.5 28 16 25C18.5 28 22.5 26 24 21C26 14 21 8 16 3Z" fill={p.color} />
+						</svg>
+					))}
+				</div>
+			</div>
+		)}
 
 		<!-- increase the page height during page transition to prevent the scrolling animation from jumping -->
 		<div id="page-height-extend" class="hidden h-[300vh]"></div>

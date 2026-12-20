@@ -38,8 +38,11 @@ const { enable, count, opacity } = sakuraConfig;
 
 	const canvas = document.getElementById("sakura-canvas") as HTMLCanvasElement | null;
 	const noMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const sakuraWin = window as Window & { __sakuraCanvas?: HTMLCanvasElement };
 
-	if (canvas && !noMotion) {
+	// SwupScriptsPlugin 在站内切页时会重跑内联脚本；绑定到当前 canvas 实例防止重复初始化与 rAF 叠加
+	if (canvas && !noMotion && sakuraWin.__sakuraCanvas !== canvas) {
+		sakuraWin.__sakuraCanvas = canvas;
 		const ctx = canvas.getContext("2d");
 
 		if (ctx) {
@@ -60,10 +63,10 @@ const { enable, count, opacity } = sakuraConfig;
 					x: rand(-40, width + 40),
 					y: scatter ? rand(-height, height) : rand(-90, -20),
 					size,
-					vy: (rand(18, 46) * size) / 11,
+					vy: (rand(14.4, 36.8) * size) / 11,
 					sway: rand(16, 58),
 					phase: rand(0, Math.PI * 2),
-					spin: rand(-0.55, 0.55),
+					spin: rand(-0.44, 0.44),
 					angle: rand(0, Math.PI * 2),
 					color: COLORS[Math.floor(Math.random() * COLORS.length)] ?? "#ffd7e6",
 					alpha: rand(0.45, 1),
@@ -83,7 +86,7 @@ const { enable, count, opacity } = sakuraConfig;
 			};
 
 			const resize = () => {
-				const dpr = Math.min(window.devicePixelRatio || 1, 2);
+				const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 				width = window.innerWidth;
 				height = window.innerHeight;
 				canvas.width = Math.floor(width * dpr);
@@ -98,19 +101,45 @@ const { enable, count, opacity } = sakuraConfig;
 			};
 
 			let last = performance.now();
+			const startedWithIntro = document.documentElement.classList.contains("is-intro");
+			const startedFastIntro = document.documentElement.classList.contains("is-intro-fast");
+			const introTotalMs = Math.max(1500, Math.min(8000, Number((window as Window & { __introTotalMs?: number }).__introTotalMs ?? 3800)));
+			const introStartTime = last;
+			// 主页：在摇镜中后段（62% 进度）柔和淡入常驻花瓣，与下方空域的入屏花瓣无缝接棒；非主页快速版：落地前夕柔和淡入
+			const INTRO_BLEND_DELAY = startedFastIntro ? 950 : Math.round(introTotalMs * 0.62);
+			const INTRO_BLEND_DUR = startedFastIntro ? 1050 : Math.round(Math.max(1600, Math.min(2400, introTotalMs * 0.40)));
 
+			let clearedEmpty = false;
 			const frame = (now: number) => {
-				if (document.documentElement.classList.contains("is-intro")) {
-					last = now;
+				const dt = Math.min((now - last) / 1000, 0.05);
+				last = now;
+
+				let introBlend = 1;
+				if (startedWithIntro) {
+					const elapsed = now - introStartTime;
+					if (elapsed < INTRO_BLEND_DELAY) {
+						introBlend = 0;
+					} else if (elapsed < INTRO_BLEND_DELAY + INTRO_BLEND_DUR) {
+						const t = (elapsed - INTRO_BLEND_DELAY) / INTRO_BLEND_DUR;
+						introBlend = 1 - Math.pow(1 - t, 2);
+					}
+				}
+
+				// 首屏入场大花瓣期间完全跳过 2D 清屏与绘制，把全部主线程与显卡算力留给 WebGL 摇镜
+				if (introBlend <= 0.001) {
+					if (!clearedEmpty) {
+						ctx.clearRect(0, 0, width, height);
+						clearedEmpty = true;
+					}
 					raf = window.requestAnimationFrame(frame);
 					return;
 				}
-				const dt = Math.min((now - last) / 1000, 0.05);
-				last = now;
+				clearedEmpty = false;
+
 				ctx.clearRect(0, 0, width, height);
 
 				for (const petal of petals) {
-					petal.phase += dt * 0.9;
+					petal.phase += dt * 0.72;
 					petal.angle += petal.spin * dt;
 					petal.y += petal.vy * dt;
 
@@ -118,13 +147,15 @@ const { enable, count, opacity } = sakuraConfig;
 						Object.assign(petal, createPetal(false), { x: rand(-40, width + 40) });
 					}
 
+					if (introBlend <= 0.001) continue;
+
 					const x = petal.x + Math.sin(petal.phase) * petal.sway;
 					const fade = 0.6 + 0.4 * Math.abs(Math.sin(petal.phase * 0.5));
 
 					ctx.save();
 					ctx.translate(x, petal.y);
 					ctx.rotate(petal.angle);
-					ctx.globalAlpha = Math.min(maxAlpha, petal.alpha * fade);
+					ctx.globalAlpha = Math.min(maxAlpha, petal.alpha * fade) * introBlend;
 					ctx.fillStyle = petal.color;
 					tracePetal(petal.size);
 					ctx.fill();
